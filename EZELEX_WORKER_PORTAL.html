@@ -373,8 +373,8 @@ img,canvas,svg,video{max-width:100%}
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
         <label for="stockWeekPicker" style="margin:0">View week history</label><select id="stockWeekPicker" style="max-width:250px"><option value="">Current week</option></select>
         <button id="closeStockWeekBtn" type="button" class="danger">Close This Week (Sunday)</button>
-        <button id="reopenStockWeekBtn" type="button" class="primary" style="display:none">Reopen This Week</button>
-        <button id="resendStockWeekEmailBtn" type="button" class="secondary" style="display:none">Resend Admin Summary</button>
+        <button id="reopenStockWeekBtn" type="button" class="primary" title="Available when the current weekly book is closed">Reopen This Week</button>
+        <button id="resendStockWeekEmailBtn" type="button" class="secondary" title="Available when the current weekly book is closed">Resend Admin Summary</button>
         <button id="beginWeekCorrectionBtn" type="button" class="primary" style="display:none">Open Selected Closed Week for Correction</button>
         <button id="finishWeekCorrectionBtn" type="button" class="danger" style="display:none">Finish Historical Week &amp; Transfer Remaining Stock</button>
       </div>
@@ -821,9 +821,10 @@ function renderStockWeekControls(){
   $("weekStatusLabel").textContent=correcting?"ONE-TIME CORRECTION OPEN — finish to lock this week":isOpen?"OPEN — add purchases and track sales":"CLOSED — archived and read-only";
   $("closeStockWeekBtn").disabled=!isOpen;
   $("closeStockWeekBtn").textContent=isOpen?"Close This Week (Sunday)":"Week Closed";
+  // Keep the new controls visible at all times; enable them only for a closed current week.
   const currentWeekSelected=String(chosen.id)===String(currentStockWeek.id);
-  $("reopenStockWeekBtn").style.display=!isOpen&&currentWeekSelected?"inline-block":"none";
-  $("resendStockWeekEmailBtn").style.display=!isOpen&&currentWeekSelected?"inline-block":"none";
+  $("reopenStockWeekBtn").style.display="inline-block";
+  $("resendStockWeekEmailBtn").style.display="inline-block";
   $("reopenStockWeekBtn").disabled=isOpen||!currentWeekSelected;
   $("resendStockWeekEmailBtn").disabled=isOpen||!currentWeekSelected;
   const historical=chosen.status==="closed"&&String(chosen.id)!==String(currentStockWeek.id)&&!chosen._derived;
@@ -931,8 +932,11 @@ async function loadActiveWeekCorrection(){
 }
 
 async function reopenCurrentStockWeek(){
-  if(!currentStockWeek||currentStockWeek.status!=="closed")return;
-  if(!confirm(`Reopen the closed stock book for ${weekLabel(currentStockWeek)}? Existing purchases, sales, credit, payments, expenses and profit records will be preserved. You will be able to continue editing this week's book.`))return;
+  if(!currentStockWeek||currentStockWeek.status!=="closed"){
+    msg("weeklyStockMsg","Reopen is available after the current weekly stock book has been closed.","info");
+    return;
+  }
+  if(!confirm(`Reopen the closed stock book for ${weekLabel(currentStockWeek)}? Existing purchases, sales, credit, payments, expenses and profit records will be preserved.`))return;
   const button=$("reopenStockWeekBtn");
   if(button)button.disabled=true;
   const {data,error}=await db.rpc("ezelex_reopen_stock_week",{p_week_id:currentStockWeek.id});
@@ -950,12 +954,15 @@ async function reopenCurrentStockWeek(){
   currentStockWeek.closed_at=null;
   selectedStockWeekId="";
   renderStockWeekControls();
-  msg("weeklyStockMsg","Weekly stock book reopened successfully. Your existing records have been preserved and you can continue working in this week.","success");
+  msg("weeklyStockMsg","Weekly stock book reopened successfully. Your existing records have been preserved.","success");
   await Promise.all([loadStock(),loadStockWeeks()]);
 }
 
 async function resendCurrentStockWeekEmail(){
-  if(!currentStockWeek||currentStockWeek.status!=="closed")return;
+  if(!currentStockWeek||currentStockWeek.status!=="closed"){
+    msg("weeklyStockMsg","Resend Admin Summary is available after the current weekly stock book has been closed.","info");
+    return;
+  }
   const button=$("resendStockWeekEmailBtn");
   if(button)button.disabled=true;
   msg("weeklyStockMsg","Retrying the administrator's weekly stock summary email. The closed week will not be changed.","info");
