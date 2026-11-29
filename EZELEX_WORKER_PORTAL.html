@@ -962,6 +962,25 @@ async function reopenCurrentStockWeek(){
   await Promise.all([loadStock(),loadStockWeeks()]);
 }
 
+async function weeklyEmailFunctionError(error){
+  const fallback=error?.message||String(error||"Unknown Edge Function error");
+  const context=error?.context;
+  if(context){
+    try{
+      const response=typeof context.clone==="function"?context.clone():context;
+      if(typeof response.json==="function"){
+        const body=await response.json();
+        return body?.error||body?.message||body?.msg||fallback;
+      }
+      if(typeof response.text==="function"){
+        const bodyText=await response.text();
+        if(bodyText){try{const body=JSON.parse(bodyText);return body?.error||body?.message||bodyText;}catch{return bodyText;}}
+      }
+    }catch(parseError){console.warn("Could not read weekly email function response:",parseError);}
+  }
+  return fallback;
+}
+
 async function resendCurrentStockWeekEmail(){
   if(!currentStockWeek||currentStockWeek.status!=="closed")return;
   const button=$("resendStockWeekEmailBtn");
@@ -969,7 +988,7 @@ async function resendCurrentStockWeekEmail(){
   msg("weeklyStockMsg","Retrying the administrator's weekly stock summary email. The closed week will not be changed.","info");
   try{
     const notice=await db.functions.invoke("worker-weekly-stock-closed",{body:{week_id:currentStockWeek.id}});
-    if(notice.error)msg("weeklyStockMsg","The week remains closed, but the admin summary email could not be sent: "+esc(notice.error.message),"error");
+    if(notice.error)msg("weeklyStockMsg","The week remains closed, but the admin summary email could not be sent: "+esc(await weeklyEmailFunctionError(notice.error)),"error");
     else if(notice.data?.email_sent!==true)msg("weeklyStockMsg","The week remains closed, but email delivery was not confirmed: "+esc(notice.data?.error||notice.data?.message||"The email function did not confirm a successful send."),"error");
     else msg("weeklyStockMsg",notice.data?.already_sent?"The admin summary email was already accepted by Resend. No duplicate email was sent.":"The admin summary email was accepted by Resend for delivery.","success");
   }catch(error){
@@ -994,7 +1013,7 @@ async function closeCurrentStockWeek(){
   renderStockWeekControls();
   msg("weeklyStockMsg","Weekly stock book closed and archived. Preparing the admin summary email…","success");
   const notice=await db.functions.invoke("worker-weekly-stock-closed",{body:{week_id:weekId}});
-  if(notice.error)msg("weeklyStockMsg","Week is closed, but the admin summary email could not be sent: "+esc(notice.error.message)+". Ask admin to check the Resend function logs.","error");
+  if(notice.error)msg("weeklyStockMsg","Week is closed, but the admin summary email could not be sent: "+esc(await weeklyEmailFunctionError(notice.error)),"error");
   else if(notice.data?.email_sent!==true)msg("weeklyStockMsg","Week is closed, but email delivery was not confirmed: "+esc(notice.data?.error||notice.data?.message||"The email function did not confirm a successful send."),"error");
   else msg("weeklyStockMsg","Week closed successfully. The weekly management summary was accepted by Resend for delivery to Ezelex admin.","success");
   await Promise.all([loadStock(),loadStockWeeks()]);
