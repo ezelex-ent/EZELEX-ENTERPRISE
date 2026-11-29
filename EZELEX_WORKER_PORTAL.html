@@ -373,8 +373,8 @@ img,canvas,svg,video{max-width:100%}
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px">
         <label for="stockWeekPicker" style="margin:0">View week history</label><select id="stockWeekPicker" style="max-width:250px"><option value="">Current week</option></select>
         <button id="closeStockWeekBtn" type="button" class="danger">Close This Week (Sunday)</button>
-        <button id="reopenStockWeekBtn" type="button" class="primary" title="Available when the current weekly book is closed">Reopen This Week</button>
-        <button id="resendStockWeekEmailBtn" type="button" class="secondary" title="Available when the current weekly book is closed">Resend Admin Summary</button>
+        <button id="reopenStockWeekBtn" type="button" class="primary" style="display:none">Reopen This Week</button>
+        <button id="resendStockWeekEmailBtn" type="button" class="secondary" style="display:none">Resend Admin Summary</button>
         <button id="beginWeekCorrectionBtn" type="button" class="primary" style="display:none">Open Selected Closed Week for Correction</button>
         <button id="finishWeekCorrectionBtn" type="button" class="danger" style="display:none">Finish Historical Week &amp; Transfer Remaining Stock</button>
       </div>
@@ -821,10 +821,9 @@ function renderStockWeekControls(){
   $("weekStatusLabel").textContent=correcting?"ONE-TIME CORRECTION OPEN — finish to lock this week":isOpen?"OPEN — add purchases and track sales":"CLOSED — archived and read-only";
   $("closeStockWeekBtn").disabled=!isOpen;
   $("closeStockWeekBtn").textContent=isOpen?"Close This Week (Sunday)":"Week Closed";
-  // Keep the new controls visible at all times; enable them only for a closed current week.
   const currentWeekSelected=String(chosen.id)===String(currentStockWeek.id);
-  $("reopenStockWeekBtn").style.display="inline-block";
-  $("resendStockWeekEmailBtn").style.display="inline-block";
+  $("reopenStockWeekBtn").style.display=!isOpen&&currentWeekSelected?"inline-block":"none";
+  $("resendStockWeekEmailBtn").style.display=!isOpen&&currentWeekSelected?"inline-block":"none";
   $("reopenStockWeekBtn").disabled=isOpen||!currentWeekSelected;
   $("resendStockWeekEmailBtn").disabled=isOpen||!currentWeekSelected;
   const historical=chosen.status==="closed"&&String(chosen.id)!==String(currentStockWeek.id)&&!chosen._derived;
@@ -888,6 +887,14 @@ async function loadStockWeeks(){
   if(!batches.error){for(const b of (batches.data||[])){const start=mondayDateISO(b.stock_date||b.created_at||today()),weekId=String(b.week_id||"");if(!stockWeekRows.some(w=>(weekId&&String(w.id)===weekId)||String(w.week_start||"")===start))stockWeekRows.push({id:weekId||("date:"+start),week_start:start,week_end:addDaysISO(start,6),status:start===mondayDateISO(today())?"open":"closed",_derived:true});}}
   else msg("weeklyStockMsg","Original stock records could not be read to reconstruct weekly history: "+esc(batches.error.message),"error");
   stockWeekRows.sort((a,b)=>String(b.week_start||"").localeCompare(String(a.week_start||"")));
+  // Recovery path: if the week-opening RPC is unavailable or the current book is
+  // already closed, load the existing current-week book from the read-only index.
+  // This does not create, reopen, close, or modify any database record.
+  if(!currentStockWeek){
+    const thisWeekStart=mondayDateISO(today());
+    const existingCurrent=stockWeekRows.find(w=>String(w.week_start||"").slice(0,10)===thisWeekStart);
+    if(existingCurrent)currentStockWeek=existingCurrent;
+  }
   renderStockWeekControls();
 }
 async function beginHistoricalWeekCorrection(weekId){
@@ -932,11 +939,8 @@ async function loadActiveWeekCorrection(){
 }
 
 async function reopenCurrentStockWeek(){
-  if(!currentStockWeek||currentStockWeek.status!=="closed"){
-    msg("weeklyStockMsg","Reopen is available after the current weekly stock book has been closed.","info");
-    return;
-  }
-  if(!confirm(`Reopen the closed stock book for ${weekLabel(currentStockWeek)}? Existing purchases, sales, credit, payments, expenses and profit records will be preserved.`))return;
+  if(!currentStockWeek||currentStockWeek.status!=="closed")return;
+  if(!confirm(`Reopen the closed stock book for ${weekLabel(currentStockWeek)}? Existing purchases, sales, credit, payments, expenses and profit records will be preserved. You will be able to continue editing this week's book.`))return;
   const button=$("reopenStockWeekBtn");
   if(button)button.disabled=true;
   const {data,error}=await db.rpc("ezelex_reopen_stock_week",{p_week_id:currentStockWeek.id});
@@ -954,15 +958,12 @@ async function reopenCurrentStockWeek(){
   currentStockWeek.closed_at=null;
   selectedStockWeekId="";
   renderStockWeekControls();
-  msg("weeklyStockMsg","Weekly stock book reopened successfully. Your existing records have been preserved.","success");
+  msg("weeklyStockMsg","Weekly stock book reopened successfully. Your existing records have been preserved and you can continue working in this week.","success");
   await Promise.all([loadStock(),loadStockWeeks()]);
 }
 
 async function resendCurrentStockWeekEmail(){
-  if(!currentStockWeek||currentStockWeek.status!=="closed"){
-    msg("weeklyStockMsg","Resend Admin Summary is available after the current weekly stock book has been closed.","info");
-    return;
-  }
+  if(!currentStockWeek||currentStockWeek.status!=="closed")return;
   const button=$("resendStockWeekEmailBtn");
   if(button)button.disabled=true;
   msg("weeklyStockMsg","Retrying the administrator's weekly stock summary email. The closed week will not be changed.","info");
@@ -1056,8 +1057,12 @@ async function loadProfile(user){
   $("contractStart").textContent=dateOnly(data.contract_start);
   $("contractEnd").textContent=dateOnly(data.contract_end);
 
-  await ensureCurrentStockWeek();
-  await loadStockWeeks();
+  // Weekly book creation is isolated from reading existing data. Even if the
+  // opening RPC fails, continue loading saved weeks, stock, sales, history and credit.
+  try{await ensureCurrentStockWeek();}
+  catch(e){console.error("Current-week opening failed; continuing with read-only recovery:",e);}
+  try{await loadStockWeeks();}
+  catch(e){console.error("Weekly index loading failed:",e);msg("weeklyStockMsg","Weekly history could not be fully loaded: "+esc(e.message||e),"error");}
   await loadActiveWeekCorrection();
   renderStockWeekControls();
   await Promise.all([loadSales(),loadStock(),loadStockHistory(),loadCredits()]);
