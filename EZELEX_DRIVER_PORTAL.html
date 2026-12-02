@@ -934,6 +934,13 @@ function driverContractScheduledPeriods(c){
  while(cursor<=last){const ps=new Date(cursor),daysToSunday=(7-ps.getUTCDay())%7,pe=new Date(ps);pe.setUTCDate(pe.getUTCDate()+daysToSunday);if(pe>last)pe.setTime(last.getTime());const days=Math.floor((pe-ps)/86400000)+1,full=days===7&&ps.getUTCDay()===1;out.push({start:ps.toISOString().slice(0,10),end:pe.toISOString().slice(0,10),days,target:full?weekly:days*daily,key:ps.toISOString().slice(0,10)+'|'+pe.toISOString().slice(0,10)});cursor=new Date(pe);cursor.setUTCDate(cursor.getUTCDate()+1);}
  return out;
 }
+function driverIsConfirmedContractPayment(p){
+ const status=String(p?.status||p?.payment_status||'').trim().toLowerCase();
+ return !['pending','submitted','awaiting_review','awaiting review','pending_review','rejected','cancelled','canceled','failed'].includes(status);
+}
+function driverConfirmedPaymentRows(payments,contractId){
+ return (payments||[]).filter(p=>String(p.contract_id)===String(contractId)&&driverIsConfirmedContractPayment(p));
+}
 function driverHistoricalAllocationInfo(p){
  if(!p||!String(p.source_type||'').toLowerCase().includes('historical'))return null;
  const note=String(p.notes||''),reference=String(p.reference||'');if(/historical excess credit/i.test(note))return null;
@@ -944,12 +951,12 @@ function driverHistoricalAllocationInfo(p){
  return {start:a,end:b,target:m?Number(m[4]):0,amount,key:a+'|'+b};
 }
 function driverHistoricalWeeks(payments,contractId){
- const map=new Map();(payments||[]).filter(p=>String(p.contract_id)===String(contractId)).forEach(p=>{const h=driverHistoricalAllocationInfo(p);if(!h)return;const x=map.get(h.key)||{start:h.start,end:h.end,target:h.target,paid:0};x.target=Math.max(x.target,h.target||h.amount);x.paid+=h.amount;map.set(h.key,x);});return map;
+ const map=new Map();driverConfirmedPaymentRows(payments,contractId).forEach(p=>{const h=driverHistoricalAllocationInfo(p);if(!h)return;const x=map.get(h.key)||{start:h.start,end:h.end,target:h.target,paid:0};x.target=Math.max(x.target,h.target||h.amount);x.paid+=h.amount;map.set(h.key,x);});return map;
 }
 function driverPeriodConfirmedAmounts(contractId,period,payments,reports){
  const pStart=String(period.start||'').slice(0,10),pEnd=String(period.end||'').slice(0,10);
  const overlaps=(a,b)=>String(a)<=pEnd&&String(b)>=pStart;
- const rows=(payments||[]).filter(p=>String(p.contract_id)===String(contractId));
+ const rows=driverConfirmedPaymentRows(payments,contractId);
  const historicalAllocations=rows.map(p=>({payment:p,allocation:driverHistoricalAllocationInfo(p)}))
   .filter(x=>x.allocation&&overlaps(x.allocation.start,x.allocation.end));
  const historicalPaid=historicalAllocations.reduce((sum,x)=>sum+Math.max(0,Number(x.payment.amount||0)),0);
@@ -979,26 +986,35 @@ function driverPeriodConfirmedAmounts(contractId,period,payments,reports){
  return {historicalPaid,historicalTarget,ledgerConfirmed,approved,confirmed:Math.max(ledgerConfirmed,approved)};
 }
 function driverContractRemainingWeeks(c,payments,reports){
- // Match the Management Contract Register exactly: a period is consumed
- // when the driver submits sales (including pending review) or Admin records
- // a historical allocation. Calendar passage and approval/payment status alone
- // do not consume a contract week.
  const periods=driverContractScheduledPeriods(c);
  if(!periods.length)return null;
- const historical=driverHistoricalWeeks(payments,c.id),recorded=new Set();
+ const completedKeys=new Set(),periodAmounts=new Map();
+ let mappedLedgerPaid=0;
  periods.forEach(period=>{
-  const h=historical.get(period.key);
-  const hasAdminRecordedSales=!!(h&&Number(h.paid||0)>0);
-  const hasDriverSubmittedSales=(reports||[]).some(r=>
-   String(r.contract_id)===String(c.id)
-   &&String(r.status||'').toLowerCase()!=='rejected'
-   &&String(r.week_start||'').slice(0,10)===period.start
-   &&String(r.week_end||'').slice(0,10)===period.end
-   &&(Number(r.sales_reported||0)>0||Number(r.payment_amount||0)>0)
-  );
-  if(hasAdminRecordedSales||hasDriverSubmittedSales)recorded.add(period.key);
+  const amounts=driverPeriodConfirmedAmounts(c.id,period,payments,reports);
+  const expected=amounts.historicalTarget>0?amounts.historicalTarget:period.target;
+  periodAmounts.set(period.key,{amounts,expected});
+  mappedLedgerPaid+=Math.min(expected,Math.max(0,Number(amounts.ledgerConfirmed||0)));
+  // A report being submitted or awaiting review does NOT complete a contract week.
+  // Only confirmed receipts covering the entire scheduled target count.
+  if(expected>0&&amounts.confirmed+0.009>=expected)completedKeys.add(period.key);
  });
- return Math.max(0,periods.length-recorded.size);
+ const allLedgerPaid=driverConfirmedPaymentRows(payments,c.id).reduce((sum,p)=>sum+Math.max(0,Number(p.amount||0)),0);
+ // Older historical receipts may not carry period-allocation notes. Keep those
+ // receipts, plus the opening payment, as unallocated confirmed credit and apply
+ // it chronologically to the earliest unpaid periods. Partial mapped weeks must
+ // first be topped up to their own target; separate partial weeks are not added
+ // together to manufacture a completed week.
+ let unallocated=Math.max(0,Number(c.opening_paid_amount||0)+allLedgerPaid-mappedLedgerPaid);
+ for(const period of periods){
+  if(completedKeys.has(period.key))continue;
+  const item=periodAmounts.get(period.key),mapped=Math.max(0,Number(item?.amounts?.confirmed||0));
+  const needed=Math.max(0,Number(item?.expected||period.target)-mapped);
+  if(needed<=0.009){completedKeys.add(period.key);continue;}
+  if(unallocated+0.009>=needed){completedKeys.add(period.key);unallocated=Math.max(0,unallocated-needed);}
+  else break;
+ }
+ return Math.max(0,periods.length-completedKeys.size);
 }
 async function loadDriverContract(){
  const host=$("driverContractDetails"); if(!host||!currentUser)return;
@@ -1011,7 +1027,7 @@ async function loadDriverContract(){
   if(contractIds.length){
    const [payments,reports]=await Promise.all([
     db.from("tricycle_contract_payments").select("id,contract_id,amount,payment_date,created_at,source_type,notes,reference,payment_method").in("contract_id",contractIds).order("payment_date",{ascending:false}),
-    db.from("tricycle_weekly_reports").select("id,contract_id,week_start,week_end,payment_amount,status,submitted_at").in("contract_id",contractIds).order("submitted_at",{ascending:false})
+    db.from("tricycle_weekly_reports").select("id,contract_id,week_start,week_end,sales_reported,payment_amount,status,submitted_at").in("contract_id",contractIds).order("submitted_at",{ascending:false})
    ]);
    if(payments.error||reports.error){const e=payments.error||reports.error;host.innerHTML='<div class="msg error">Your contract loaded, but payment or approval history could not be verified: '+esc(e.message)+'. Please contact admin.</div>';return;}
    paymentRows=payments.data||[];reportRows=reports.data||[];
@@ -1021,23 +1037,19 @@ async function loadDriverContract(){
   const moneyVal=v=>"GH₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});
   host.innerHTML=rows.map(c=>{
    const status=String(c.status||"pending").replace(/[_-]/g," "),total=Number(c.total_contract_amount??c.total_amount??0);
-   const ledgerPaid=paymentRows.filter(p=>String(p.contract_id)===String(c.id)).reduce((sum,p)=>sum+Number(p.amount||0),0),openingPaid=Number(c.opening_paid_amount||0),paid=openingPaid+ledgerPaid,outstanding=Math.max(0,total-paid);
+   const confirmedPayments=driverConfirmedPaymentRows(paymentRows,c.id),ledgerPaid=confirmedPayments.reduce((sum,p)=>sum+Math.max(0,Number(p.amount||0)),0),openingPaid=Number(c.opening_paid_amount||0),paid=openingPaid+ledgerPaid,outstanding=Math.max(0,total-paid);
    const start=c.contract_start_date||c.contract_start,end=c.contract_end_date||c.contract_end;
    // Contract duration is a completed-report counter, not a calendar countdown.
    // A scheduled week is consumed only when its full target is confirmed by an
    // approved weekly report or a matching confirmed contract-ledger payment.
    const periods=driverContractScheduledPeriods(c),weekCap=periods.length;
    const remainingWeeks=driverContractRemainingWeeks(c,paymentRows,reportRows);
-   const remainingDays=remainingWeeks===null?null:periods.reduce((sum,period)=>{
-    const amounts=driverPeriodConfirmedAmounts(c.id,period,paymentRows,reportRows);
-    const expected=amounts.historicalTarget>0?amounts.historicalTarget:period.target;
-    return sum+(expected>0&&amounts.confirmed+0.009>=expected?0:period.days);
-   },0);
+   const completedWeeks=remainingWeeks===null?null:Math.max(0,weekCap-remainingWeeks);
+   const remainingDays=remainingWeeks===null?null:periods.slice(completedWeeks).reduce((sum,period)=>sum+Number(period.days||0),0);
    const duration=remainingDays===null?null:{months:Math.floor(remainingDays/30),weeks:Math.floor((remainingDays%30)/7),days:remainingDays%7};
    const remainingText=!duration?'Unavailable':`${duration.months} Months · ${duration.weeks} Weeks · ${duration.days} Days`;
    const months=Number(c.contract_duration_months||0),monthlyTarget=months>0?total/months:0;
-   const gh=driverGhanaClock(),currentMonth=gh.iso.slice(0,7),paidThisMonth=paymentRows.filter(p=>String(p.contract_id)===String(c.id)&&String(p.payment_date||'').slice(0,7)===currentMonth).reduce((sum,p)=>sum+Number(p.amount||0),0);
-   const completedWeeks=remainingWeeks===null?null:Math.max(0,weekCap-remainingWeeks);
+   const gh=driverGhanaClock(),currentMonth=gh.iso.slice(0,7),paidThisMonth=confirmedPayments.filter(p=>String(p.payment_date||'').slice(0,7)===currentMonth).reduce((sum,p)=>sum+Math.max(0,Number(p.amount||0)),0);
    const progressPct=weekCap>0&&completedWeeks!==null?Math.max(0,Math.min(100,completedWeeks/weekCap*100)):0;
    return `<div class="driverContractCard driver-contract-shell">
     <div class="driver-contract-heading">
@@ -1907,59 +1919,40 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
   const startISO=String(c.contract_start_date||c.contract_start||'').slice(0,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(startISO))return;
   const startDate=new Date(startISO+'T00:00:00Z');
+  const endISO=String(c.contract_end_date||c.contract_end||'').slice(0,10);
+  const contractEnd=/^\d{4}-\d{2}-\d{2}$/.test(endISO)?new Date(endISO+'T00:00:00Z'):null;
   let wsDate=new Date(startDate);
   wsDate.setUTCDate(wsDate.getUTCDate()-((wsDate.getUTCDay()+6)%7));
-  const endISO=String(c.contract_end_date||c.contract_end||'').slice(0,10);
-  const historicalWeeks=driverHistoricalWeeks(payments,c.id);
   for(let guard=0;guard<520;guard++){
-   const weDate=new Date(wsDate);
-   weDate.setUTCDate(weDate.getUTCDate()+6);
+   const weDate=new Date(wsDate);weDate.setUTCDate(weDate.getUTCDate()+6);
    if(weDate>=currentMonday)break;
-   const ws=wsDate.toISOString().slice(0,10);
-   const we=weDate.toISOString().slice(0,10);
-   // Payment warnings follow the weekly payment schedule, not the contract's
-   // administrative end date. A completed scheduled week remains visible until
-   // its due payment is confirmed, even if the stored contract end date has passed.
-   const dueAt=driverWeekPaymentDueAt(we);
-   const isOverdue=gh.nowMs>=dueAt;
+   const ws=wsDate.toISOString().slice(0,10),we=weDate.toISOString().slice(0,10);
+   if(contractEnd&&wsDate>contractEnd)break;
+   const activeStart=new Date(Math.max(wsDate.getTime(),startDate.getTime()));
+   const activeEnd=contractEnd&&contractEnd<weDate?contractEnd:weDate;
+   const activeDays=Math.max(0,Math.floor((activeEnd-activeStart)/86400000)+1);
+   if(activeDays<=0){wsDate.setUTCDate(wsDate.getUTCDate()+7);continue;}
+   const dueAt=Date.parse(addDaysISO(we,1)+'T15:00:00Z');
+   if(!Number.isFinite(dueAt)||gh.nowMs<dueAt){wsDate.setUTCDate(wsDate.getUTCDate()+7);continue;}
+   const period={start:ws,end:we,days:activeDays,target:activeDays>=7?Number(c.weekly_target||1400):activeDays*Number(c.daily_target||200)};
    const weekReports=(reports||[]).filter(r=>
     String(r.contract_id)===String(c.id)&&
     String(r.week_start||'').slice(0,10)===ws&&
     String(r.week_end||'').slice(0,10)===we
    );
-   const weekLedger=(payments||[]).filter(p=>
-    String(p.contract_id)===String(c.id)&&
-    String(p.payment_date||p.created_at||'').slice(0,10)>=ws&&
-    String(p.payment_date||p.created_at||'').slice(0,10)<=we
-   );
-   const ledgerPaid=weekLedger.reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
-   const historical=historicalWeeks.get(ws+'|'+we)||null;
-   const approvedReport=weekReports
-    .filter(r=>String(r.status||'').toLowerCase()==='approved')
-    .reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
-   const activeStart=new Date(Math.max(wsDate.getTime(),startDate.getTime()));
-   // Do not shorten or suppress a scheduled payment week because of the
-   // contract_end_date field. The weekly target remains due for each full
-   // scheduled week after the contract start date.
-   const activeDays=Math.max(0,Math.floor((weDate-activeStart)/86400000)+1);
-   // Keep the same target fallback as Management. Missing target fields must
-   // never make an unpaid completed week appear to have zero outstanding.
-   const daily=Number(c.daily_target||200);
-   const weekly=Number(c.weekly_target||daily*7);
-   const normalExpected=activeDays>=7?weekly:daily*activeDays;
-   const expected=historical?(historical.target||historical.paid):normalExpected;
-   const confirmed=historical?historical.paid:(ledgerPaid>0?ledgerPaid:approvedReport);
+   const amounts=driverPeriodConfirmedAmounts(c.id,period,payments,reports);
+   const expected=amounts.historicalTarget>0?amounts.historicalTarget:period.target;
+   const confirmed=Math.min(expected,Math.max(0,Number(amounts.confirmed||0)));
    const outstanding=Math.max(0,expected-confirmed);
    const sortedReports=weekReports.slice().sort((a,b)=>String(b.submitted_at||'').localeCompare(String(a.submitted_at||'')));
    const report=sortedReports[0]||null;
    const pending=weekReports.some(r=>['pending','submitted','awaiting_review','awaiting review','pending_review'].includes(String(r.status||'').trim().toLowerCase()));
-   if(isOverdue&&outstanding>0.009)rows.push({monday:ws,sunday:we,expected,confirmed,outstanding,pending,report});
+   if(outstanding>0.009)rows.push({monday:ws,sunday:we,expected,confirmed,outstanding,pending,report});
    wsDate.setUTCDate(wsDate.getUTCDate()+7);
   }
  });
- return rows.sort((a,b)=>b.monday.localeCompare(a.monday));
+ return rows.sort((a,b)=>a.monday.localeCompare(b.monday));
 }
-
 async function loadDriverPaymentWarnings(){
  const body=$("driverPaymentWarningsBody");if(!body||!currentUser)return;
  body.innerHTML='<tr><td colspan="6">Loading…</td></tr>';
@@ -2575,5 +2568,62 @@ window.addEventListener("resize",()=>{
 calculateStock();
 start();
 </script>
+
+<style id="ezelex-driver-contract-compact">
+/* Compact professional contract presentation across laptop and phone screens. */
+.driver-contract-shell{padding:16px!important;border-radius:12px!important;box-shadow:0 4px 14px rgba(16,35,63,.06)!important}
+.driver-contract-heading{padding-bottom:11px!important;gap:10px!important}
+.driver-contract-heading h3{font-size:20px!important}
+.driver-contract-dates{gap:8px!important;margin:11px 0!important}
+.driver-contract-date-card{padding:11px 12px!important;border-radius:10px!important}
+.driver-contract-financials{gap:8px!important;margin-bottom:10px!important}
+.driver-contract-finance-card{padding:11px!important;border-radius:10px!important}
+.driver-contract-finance-card>strong{font-size:18px!important}
+.driver-contract-details-grid{gap:7px!important}
+.driver-contract-detail{padding:9px 10px!important;border-radius:9px!important}
+.driver-contract-detail>strong{font-size:14px!important}
+.driver-contract-progress{margin-top:10px!important;padding:11px!important;border-radius:10px!important}
+.driver-contract-progress-track{height:7px!important;margin:8px 0 6px!important}
+@media(max-width:640px){
+ .driver-contract-shell{padding:12px!important;margin:10px 0!important}
+ .driver-contract-heading h3{font-size:17px!important}
+ .driver-contract-dates{grid-template-columns:1fr 1fr!important;gap:7px!important}
+ .driver-contract-date-card{padding:9px!important}
+ .driver-contract-financials{grid-template-columns:1fr!important;gap:7px!important}
+ .driver-contract-finance-card{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:10px!important;padding:9px 11px!important}
+ .driver-contract-finance-card>strong{margin:0!important;font-size:15px!important;text-align:right!important}
+ .driver-contract-details-grid{grid-template-columns:1fr 1fr!important;gap:7px!important}
+ .driver-contract-detail{padding:8px!important}
+ .driver-contract-detail>strong{font-size:13px!important}
+ .driver-contract-time{font-size:11px!important;padding:5px 7px!important}
+ .driver-contract-progress{padding:10px!important}
+ .driver-contract-progress-top strong{font-size:12px!important}
+ .driver-contract-progress-top b{font-size:12px!important}
+ .driver-contract-progress p{font-size:10px!important}
+}
+</style>
+
+
+<style id="ezelex-driver-compact-professional-layout">
+/* Keep the driver workspace intentionally compact on laptop and phone. */
+#portal.wrap{width:calc(100% - 32px);max-width:1120px;margin:16px auto 30px;padding:0 12px}
+#portal>.panel,#portal .panel{border-radius:12px}
+#portal .panel{padding:16px;margin-bottom:14px}
+#portal h2{font-size:19px;line-height:1.25}
+#portal p{line-height:1.45}
+#portal .tablebox{max-width:100%;overflow-x:auto}
+#portal .stats{gap:10px}
+#portal .stat{padding:13px;border-radius:11px}
+#portal .stat strong{font-size:clamp(17px,2vw,22px)}
+@media(max-width:700px){
+ #portal.wrap{width:100%;max-width:100%;margin:8px auto 20px;padding:0 9px}
+ #portal .panel{padding:11px;margin-bottom:10px;border-radius:10px}
+ #portal h2{font-size:16px}
+ #portal .stat{padding:9px;border-radius:9px}
+ #portal .stat strong{font-size:15px}
+ #portal .tablebox table{min-width:620px}
+}
+</style>
+
 </body>
 </html>
