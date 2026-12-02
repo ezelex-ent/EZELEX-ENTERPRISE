@@ -1012,11 +1012,20 @@ async function loadDriverContract(){
    const status=String(c.status||"pending").replace(/[_-]/g," "),total=Number(c.total_contract_amount??c.total_amount??0);
    const ledgerPaid=paymentRows.filter(p=>String(p.contract_id)===String(c.id)).reduce((sum,p)=>sum+Number(p.amount||0),0),openingPaid=Number(c.opening_paid_amount||0),paid=openingPaid+ledgerPaid,outstanding=Math.max(0,total-paid);
    const start=c.contract_start_date||c.contract_start,end=c.contract_end_date||c.contract_end;
-   const duration=driverContractRemainingParts(String(end||'').slice(0,10));
-   const remainingText=!duration?'Unavailable':duration.expired?'Contract end date passed':`${duration.months} Months · ${duration.weeks} Weeks · ${duration.days} Days`;
+   // Contract duration is a completed-report counter, not a calendar countdown.
+   // A scheduled week is consumed only when its full target is confirmed by an
+   // approved weekly report or a matching confirmed contract-ledger payment.
+   const periods=driverContractScheduledPeriods(c),weekCap=periods.length;
+   const remainingWeeks=driverContractRemainingWeeks(c,paymentRows,reportRows);
+   const remainingDays=remainingWeeks===null?null:periods.reduce((sum,period)=>{
+    const amounts=driverPeriodConfirmedAmounts(c.id,period,paymentRows,reportRows);
+    const expected=amounts.historicalTarget>0?amounts.historicalTarget:period.target;
+    return sum+(expected>0&&amounts.confirmed+0.009>=expected?0:period.days);
+   },0);
+   const duration=remainingDays===null?null:{months:Math.floor(remainingDays/30),weeks:Math.floor((remainingDays%30)/7),days:remainingDays%7};
+   const remainingText=!duration?'Unavailable':`${duration.months} Months · ${duration.weeks} Weeks · ${duration.days} Days`;
    const months=Number(c.contract_duration_months||0),monthlyTarget=months>0?total/months:0;
    const gh=driverGhanaClock(),currentMonth=gh.iso.slice(0,7),paidThisMonth=paymentRows.filter(p=>String(p.contract_id)===String(c.id)&&String(p.payment_date||'').slice(0,7)===currentMonth).reduce((sum,p)=>sum+Number(p.amount||0),0);
-   const remainingWeeks=driverContractRemainingWeeks(c,paymentRows,reportRows),periods=driverContractScheduledPeriods(c),weekCap=periods.length;
    const completedWeeks=remainingWeeks===null?null:Math.max(0,weekCap-remainingWeeks);
    const progressPct=weekCap>0&&completedWeeks!==null?Math.max(0,Math.min(100,completedWeeks/weekCap*100)):0;
    return `<div class="driverContractCard driver-contract-shell">
