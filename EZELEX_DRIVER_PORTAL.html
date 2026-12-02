@@ -979,15 +979,26 @@ function driverPeriodConfirmedAmounts(contractId,period,payments,reports){
  return {historicalPaid,historicalTarget,ledgerConfirmed,approved,confirmed:Math.max(ledgerConfirmed,approved)};
 }
 function driverContractRemainingWeeks(c,payments,reports){
+ // Match the Management Contract Register exactly: a period is consumed
+ // when the driver submits sales (including pending review) or Admin records
+ // a historical allocation. Calendar passage and approval/payment status alone
+ // do not consume a contract week.
  const periods=driverContractScheduledPeriods(c);
  if(!periods.length)return null;
- let complete=0;
+ const historical=driverHistoricalWeeks(payments,c.id),recorded=new Set();
  periods.forEach(period=>{
-  const amounts=driverPeriodConfirmedAmounts(c.id,period,payments,reports);
-  const expected=amounts.historicalTarget>0?amounts.historicalTarget:period.target;
-  if(expected>0&&amounts.confirmed+0.009>=expected)complete++;
+  const h=historical.get(period.key);
+  const hasAdminRecordedSales=!!(h&&Number(h.paid||0)>0);
+  const hasDriverSubmittedSales=(reports||[]).some(r=>
+   String(r.contract_id)===String(c.id)
+   &&String(r.status||'').toLowerCase()!=='rejected'
+   &&String(r.week_start||'').slice(0,10)===period.start
+   &&String(r.week_end||'').slice(0,10)===period.end
+   &&(Number(r.sales_reported||0)>0||Number(r.payment_amount||0)>0)
+  );
+  if(hasAdminRecordedSales||hasDriverSubmittedSales)recorded.add(period.key);
  });
- return Math.max(0,periods.length-complete);
+ return Math.max(0,periods.length-recorded.size);
 }
 async function loadDriverContract(){
  const host=$("driverContractDetails"); if(!host||!currentUser)return;
@@ -1931,7 +1942,9 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
    // contract_end_date field. The weekly target remains due for each full
    // scheduled week after the contract start date.
    const activeDays=Math.max(0,Math.floor((weDate-activeStart)/86400000)+1);
-   const daily=Number(c.daily_target||0);
+   // Keep the same target fallback as Management. Missing target fields must
+   // never make an unpaid completed week appear to have zero outstanding.
+   const daily=Number(c.daily_target||200);
    const weekly=Number(c.weekly_target||daily*7);
    const normalExpected=activeDays>=7?weekly:daily*activeDays;
    const expected=historical?(historical.target||historical.paid):normalExpected;
