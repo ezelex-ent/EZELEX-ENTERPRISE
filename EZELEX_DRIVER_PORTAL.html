@@ -1898,11 +1898,16 @@ function driverGhanaClock(){
  const iso=`${v.year}-${v.month}-${v.day}`,time=`${v.hour}:${v.minute}:${v.second}`;
  return {iso,time,nowMs:Date.parse(`${iso}T${time}Z`)};
 }
-function driverWeekPaymentDueAt(sunday){return Date.parse(addDaysISO(sunday,1)+"T15:00:00Z");}
+function driverWeekPaymentDueAt(sunday){
+ // Ghana is UTC+0. A Monday–Sunday week becomes overdue at 15:00 on
+ // the following Monday, regardless of the device's local timezone.
+ const d=new Date(String(sunday).slice(0,10)+'T00:00:00Z');
+ if(!Number.isFinite(d.getTime()))return NaN;
+ d.setUTCDate(d.getUTCDate()+1);d.setUTCHours(15,0,0,0);
+ return d.getTime();
+}
 function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
- const today=new Date(gh.iso+'T12:00:00Z');
- const currentMonday=new Date(today);
- currentMonday.setUTCDate(currentMonday.getUTCDate()-((currentMonday.getUTCDay()+6)%7));
+ const today=new Date(String(gh.iso)+'T23:59:59Z');
  const rows=[];
  (contracts||[]).forEach(c=>{
   const startISO=String(c.contract_start_date||c.contract_start||'').slice(0,10);
@@ -1910,57 +1915,40 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
   const startDate=new Date(startISO+'T00:00:00Z');
   let wsDate=new Date(startDate);
   wsDate.setUTCDate(wsDate.getUTCDate()-((wsDate.getUTCDay()+6)%7));
-  const endISO=String(c.contract_end_date||c.contract_end||'').slice(0,10);
   const historicalWeeks=driverHistoricalWeeks(payments,c.id);
   for(let guard=0;guard<520;guard++){
-   const weDate=new Date(wsDate);
-   weDate.setUTCDate(weDate.getUTCDate()+6);
-   if(weDate>=currentMonday)break;
-   const ws=wsDate.toISOString().slice(0,10);
-   const we=weDate.toISOString().slice(0,10);
-   // Payment warnings follow the weekly payment schedule, not the contract's
-   // administrative end date. A completed scheduled week remains visible until
-   // its due payment is confirmed, even if the stored contract end date has passed.
-   const dueAt=driverWeekPaymentDueAt(we);
-   const isOverdue=gh.nowMs>=dueAt;
-   const weekReports=(reports||[]).filter(r=>
-    String(r.contract_id)===String(c.id)&&
-    String(r.week_start||'').slice(0,10)===ws&&
-    String(r.week_end||'').slice(0,10)===we
-   );
-   const weekLedger=(payments||[]).filter(p=>
-    String(p.contract_id)===String(c.id)&&
-    String(p.payment_date||p.created_at||'').slice(0,10)>=ws&&
-    String(p.payment_date||p.created_at||'').slice(0,10)<=we
-   );
-   const ledgerPaid=weekLedger.reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
-   const historical=historicalWeeks.get(ws+'|'+we)||null;
-   const approvedReport=weekReports
-    .filter(r=>String(r.status||'').toLowerCase()==='approved')
-    .reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
-   const activeStart=new Date(Math.max(wsDate.getTime(),startDate.getTime()));
-   // Do not shorten or suppress a scheduled payment week because of the
-   // contract_end_date field. The weekly target remains due for each full
-   // scheduled week after the contract start date.
-   const activeDays=Math.max(0,Math.floor((weDate-activeStart)/86400000)+1);
-   // Keep the same target fallback as Management. Missing target fields must
-   // never make an unpaid completed week appear to have zero outstanding.
-   const daily=Number(c.daily_target||200);
-   const weekly=Number(c.weekly_target||daily*7);
-   const normalExpected=activeDays>=7?weekly:daily*activeDays;
-   const expected=historical?(historical.target||historical.paid):normalExpected;
-   const confirmed=historical?historical.paid:(ledgerPaid>0?ledgerPaid:approvedReport);
-   const outstanding=Math.max(0,expected-confirmed);
-   const sortedReports=weekReports.slice().sort((a,b)=>String(b.submitted_at||'').localeCompare(String(a.submitted_at||'')));
-   const report=sortedReports[0]||null;
-   const pending=weekReports.some(r=>['pending','submitted','awaiting_review','awaiting review','pending_review'].includes(String(r.status||'').trim().toLowerCase()));
-   if(isOverdue&&outstanding>0.009)rows.push({monday:ws,sunday:we,expected,confirmed,outstanding,pending,report});
+   // Evaluate every scheduled Monday–Sunday period through today. The due-time
+   // check below, not a week-count shortcut, decides whether it can be warned.
+   if(wsDate>today)break;
+   const weDate=new Date(wsDate);weDate.setUTCDate(weDate.getUTCDate()+6);
+   const ws=wsDate.toISOString().slice(0,10),we=weDate.toISOString().slice(0,10);
+   const dueAt=driverWeekPaymentDueAt(we),isOverdue=Number.isFinite(dueAt)&&gh.nowMs>=dueAt;
+   if(isOverdue){
+    const weekReports=(reports||[]).filter(r=>String(r.contract_id)===String(c.id)&&String(r.week_start||'').slice(0,10)===ws&&String(r.week_end||'').slice(0,10)===we);
+    const weekLedger=(payments||[]).filter(p=>String(p.contract_id)===String(c.id)&&String(p.payment_date||p.created_at||'').slice(0,10)>=ws&&String(p.payment_date||p.created_at||'').slice(0,10)<=we);
+    const ledgerPaid=weekLedger.reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
+    const historical=historicalWeeks.get(ws+'|'+we)||null;
+    const approvedReport=weekReports.filter(r=>String(r.status||'').toLowerCase()==='approved').reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
+    const activeStart=new Date(Math.max(wsDate.getTime(),startDate.getTime()));
+    const activeDays=Math.max(0,Math.floor((weDate-activeStart)/86400000)+1);
+    const daily=Number(c.daily_target||200),weekly=Number(c.weekly_target||daily*7);
+    const normalExpected=activeDays>=7?weekly:daily*activeDays;
+    const expected=historical?(historical.target||historical.paid):normalExpected;
+    // Keep the existing confirmation hierarchy: admin historical allocation,
+    // then the payment ledger, then an approved report. Pending/rejected reports
+    // never clear a due payment warning.
+    const confirmed=historical?historical.paid:(ledgerPaid>0?ledgerPaid:approvedReport);
+    const outstanding=Math.max(0,expected-confirmed);
+    const sortedReports=weekReports.slice().sort((a,b)=>String(b.submitted_at||'').localeCompare(String(a.submitted_at||'')));
+    const report=sortedReports[0]||null;
+    const pending=weekReports.some(r=>['pending','submitted','awaiting_review','awaiting review','pending_review'].includes(String(r.status||'').trim().toLowerCase()));
+    if(outstanding>0.009)rows.push({monday:ws,sunday:we,expected,confirmed,outstanding,pending,report});
+   }
    wsDate.setUTCDate(wsDate.getUTCDate()+7);
   }
  });
  return rows.sort((a,b)=>b.monday.localeCompare(a.monday));
 }
-
 async function loadDriverPaymentWarnings(){
  const body=$("driverPaymentWarningsBody");if(!body||!currentUser)return;
  body.innerHTML='<tr><td colspan="6">Loading…</td></tr>';
@@ -1978,8 +1966,8 @@ async function loadDriverPaymentWarnings(){
   setText("driverOverdueWeekCount",rows.length);
   setText("driverOverdueAmount",money(rows.reduce((n,r)=>n+r.outstanding,0)));
   body.innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.monday)} – ${esc(r.sunday)}</td><td>${money(r.expected)}</td><td>${money(r.confirmed)}</td><td><strong style="color:#b42318">${money(r.outstanding)}</strong></td><td>${r.pending?"Pending review":r.report?esc(r.report.status||"Submitted"):"Not submitted"}</td><td><button type="button" class="primary driver-plan-action" onclick="driverStartPaymentPlan('${r.monday}','${r.sunday}')">Record sales / payment</button></td></tr>`).join(""):'<tr><td colspan="6">No overdue payments.</td></tr>';
-  if(rows.length)msg("driverPaymentWarningsMsg",rows.length+" completed week(s) have an outstanding payment.","error");
-  else msg("driverPaymentWarningsMsg","No overdue payments.","success");
+  if(rows.length)msg("driverPaymentWarningsMsg",rows.length+" due week(s) have an unconfirmed payment after the Monday 3:00 PM Ghana deadline. Pending or rejected reports do not clear a warning.","error");
+  else msg("driverPaymentWarningsMsg","No due weekly payments are overdue. Current and not-yet-due weeks are not shown here.","success");
  }catch(err){
   body.innerHTML='<tr><td colspan="6">Payment warnings could not be loaded.</td></tr>';
   msg("driverPaymentWarningsMsg","Payment position could not be verified. Please contact admin. "+esc(err?.message||""),"error");
