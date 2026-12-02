@@ -1926,18 +1926,24 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
    if(isOverdue){
     const weekReports=(reports||[]).filter(r=>String(r.contract_id)===String(c.id)&&String(r.week_start||'').slice(0,10)===ws&&String(r.week_end||'').slice(0,10)===we);
     const weekLedger=(payments||[]).filter(p=>String(p.contract_id)===String(c.id)&&String(p.payment_date||p.created_at||'').slice(0,10)>=ws&&String(p.payment_date||p.created_at||'').slice(0,10)<=we);
-    const ledgerPaid=weekLedger.reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
     const historical=historicalWeeks.get(ws+'|'+we)||null;
-    const approvedReport=weekReports.filter(r=>String(r.status||'').toLowerCase()==='approved').reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
+    const historicalDatePaid=weekLedger.filter(p=>String(p.source_type||'').toLowerCase()==='historical'&&!driverHistoricalAllocationInfo(p)&&!/historical excess credit/i.test(String(p.notes||''))).reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
+    const adjustmentPaid=weekLedger.filter(p=>String(p.source_type||'').toLowerCase()==='adjustment').reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
+    const approvedReportRows=weekReports.filter(r=>String(r.status||'').toLowerCase()==='approved');
+    const approvedReport=approvedReportRows.reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
+    const approvedReportIds=new Set(approvedReportRows.map(r=>String(r.id)));
+    const approvedLedgerPaid=weekLedger.filter(p=>String(p.source_type||'').toLowerCase()==='weekly_report'&&p.source_report_id&&approvedReportIds.has(String(p.source_report_id))).reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
     const activeStart=new Date(Math.max(wsDate.getTime(),startDate.getTime()));
     const activeDays=Math.max(0,Math.floor((weDate-activeStart)/86400000)+1);
     const daily=Number(c.daily_target||200),weekly=Number(c.weekly_target||daily*7);
     const normalExpected=activeDays>=7?weekly:daily*activeDays;
     const expected=historical?(historical.target||historical.paid):normalExpected;
-    // Keep the existing confirmation hierarchy: admin historical allocation,
-    // then the payment ledger, then an approved report. Pending/rejected reports
-    // never clear a due payment warning.
-    const confirmed=historical?historical.paid:(ledgerPaid>0?ledgerPaid:approvedReport);
+    // Only administrator-recorded historical/adjustment payments or an
+    // approved weekly report can confirm a week. A weekly_report ledger row
+    // is ignored unless its linked report is currently approved.
+    // Compare ledger/report approval amounts rather than adding duplicates.
+    const approvedConfirmed=Math.max(approvedLedgerPaid,approvedReport);
+    const confirmed=historical?historical.paid:(historicalDatePaid+adjustmentPaid+approvedConfirmed);
     const outstanding=Math.max(0,expected-confirmed);
     const sortedReports=weekReports.slice().sort((a,b)=>String(b.submitted_at||'').localeCompare(String(a.submitted_at||'')));
     const report=sortedReports[0]||null;
@@ -1966,8 +1972,8 @@ async function loadDriverPaymentWarnings(){
   setText("driverOverdueWeekCount",rows.length);
   setText("driverOverdueAmount",money(rows.reduce((n,r)=>n+r.outstanding,0)));
   body.innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.monday)} – ${esc(r.sunday)}</td><td>${money(r.expected)}</td><td>${money(r.confirmed)}</td><td><strong style="color:#b42318">${money(r.outstanding)}</strong></td><td>${r.pending?"Pending review":r.report?esc(r.report.status||"Submitted"):"Not submitted"}</td><td><button type="button" class="primary driver-plan-action" onclick="driverStartPaymentPlan('${r.monday}','${r.sunday}')">Record sales / payment</button></td></tr>`).join(""):'<tr><td colspan="6">No overdue payments.</td></tr>';
-  if(rows.length)msg("driverPaymentWarningsMsg",rows.length+" due week(s) have an unconfirmed payment after the Monday 3:00 PM Ghana deadline. Pending or rejected reports do not clear a warning.","error");
-  else msg("driverPaymentWarningsMsg","No due weekly payments are overdue. Current and not-yet-due weeks are not shown here.","success");
+  const warningInfo=$("driverPaymentWarningsMsg");
+  if(warningInfo){warningInfo.innerHTML="";warningInfo.className="";}
  }catch(err){
   body.innerHTML='<tr><td colspan="6">Payment warnings could not be loaded.</td></tr>';
   msg("driverPaymentWarningsMsg","Payment position could not be verified. Please contact admin. "+esc(err?.message||""),"error");
