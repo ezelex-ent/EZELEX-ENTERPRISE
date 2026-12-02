@@ -1340,14 +1340,13 @@ async function loadStock(){
       if(r.stock_type==="carry_forward")g.hasOpening=true;
     });
     $("stockBody").innerHTML=[...productGroups.values()].map(g=>{
-      // Keep one consolidated product row and one Edit button. The summary may
-      // combine several underlying purchase batches, so always open the batch
-      // with the largest physical balance. Prioritising a small carry-forward
-      // batch could make an edit fail even when the consolidated product has
-      // enough stock across its batches. The shared accounting engine is untouched.
+      // Keep one consolidated product row and one Edit button. Edit the opening
+      // carry-forward balance first while it still has stock; after it is exhausted,
+      // continue with the next available batch. New purchases/reinvestments remain
+      // included in this same product summary and are not presented as extra rows.
       const editable=
-        [...g.items].sort((a,b)=>Number(b.remaining_quantity||0)-Number(a.remaining_quantity||0))
-          .find(r=>Number(r.remaining_quantity||0)>0) ||
+        g.items.find(r=>r.stock_type==="carry_forward"&&Number(r.remaining_quantity||0)>0) ||
+        g.items.find(r=>Number(r.remaining_quantity||0)>0) ||
         g.items.find(r=>r.stock_type==="carry_forward") ||
         g.items[0] || null;
       const editButton=editable
@@ -1374,39 +1373,51 @@ window.recordStockCashSale=async function(productName){
     !r.deleted_at && String(r.product_service||"")===String(productName||"") &&
     String(r.week_id||"")===String(currentStockWeek?.id||"") &&
     Number(r.remaining_quantity||0)>0
-  );
-  if(!candidates.length){msg("stockLiveMsg","No available stock batch was found for this product in the current weekly book.","error");return;}
-  let batch=candidates[0];
-  if(candidates.length>1){
-    const choices=candidates.map((r,i)=>`${i+1}. ${dateOnly(r.stock_date)} — ${Number(r.remaining_quantity||0)} crates available (cost ${money(r.cost_per_unit||0)} each)`).join("\n");
-    const answer=prompt(`Choose the stock batch for ${productName}:\n${choices}\nEnter the batch number:` ,"1");
-    if(answer===null)return;
-    const index=Number(answer)-1;
-    if(!Number.isInteger(index)||index<0||index>=candidates.length){msg("stockLiveMsg","Invalid stock batch selection.","error");return;}
-    batch=candidates[index];
-  }
-  const available=Number(batch.remaining_quantity||0);
-  const quantityText=prompt(`How many crates of ${productName} were sold for cash? Available: ${available}`,"1");
+  ).sort((a,b)=>String(a.stock_date||"").localeCompare(String(b.stock_date||"")));
+  if(!candidates.length){msg("stockLiveMsg","No available stock was found for this product in the current weekly book.","error");return;}
+  const totalAvailable=candidates.reduce((sum,r)=>sum+Number(r.remaining_quantity||0),0);
+  const quantityText=prompt(`How many crates of ${productName} were sold for cash? Total available: ${totalAvailable}`,"1");
   if(quantityText===null)return;
   const quantity=Number(quantityText);
-  if(!Number.isInteger(quantity)||quantity<=0||quantity>available){msg("stockLiveMsg","Enter a whole number of crates within the available physical stock.","error");return;}
-  const suggested=Number((quantity*Number(batch.selling_price_per_unit||0)).toFixed(2));
+  if(!Number.isInteger(quantity)||quantity<=0||quantity>totalAvailable){msg("stockLiveMsg",`Enter a whole number of crates between 1 and ${totalAvailable}.`,"error");return;}
+  let previewLeft=quantity;const suggested=Number(candidates.reduce((sum,r)=>{const take=Math.min(previewLeft,Number(r.remaining_quantity||0));previewLeft-=take;return sum+take*Number(r.selling_price_per_unit||0);},0).toFixed(2));
   const amountText=prompt(`Enter the total cash received for ${quantity} crates (GH₵):`,String(suggested));
   if(amountText===null)return;
   const amount=Number(amountText);
   if(!Number.isFinite(amount)||amount<0){msg("stockLiveMsg","Enter a valid cash sale amount.","error");return;}
-  if(!confirm(`Record ${quantity} crates of ${productName} sold for GH₵${amount.toFixed(2)}?`))return;
+  // Allocate the sale automatically across the oldest available batches first.
+  // Each batch is still posted through the existing central, stock-locking RPC.
+  const allocations=[];let left=quantity;
+  for(const row of candidates){
+    if(left<=0)break;
+    const take=Math.min(left,Number(row.remaining_quantity||0));
+    if(take>0){allocations.push({batch:row,quantity:take});left-=take;}
+  }
+  if(left>0){msg("stockLiveMsg","Available stock changed. Refresh My Stock Records and try again.","error");return;}
+  if(!confirm(`Record ${quantity} crates of ${productName} sold for GH₵${amount.toFixed(2)}? The portal will automatically use ${allocations.map(a=>`${a.quantity} from ${dateOnly(a.batch.stock_date)}`).join(" and ")}.`))return;
+  let recovered=0,profit=0,completed=0;
   try{
-    const {data,error}=await db.rpc("ezelex_record_stock_cash_sale",{
-      p_idempotency_key:crypto.randomUUID(),p_stock_batch_id:batch.id,
-      p_sale_date:today(),p_quantity:quantity,p_sale_amount:amount,
-      p_notes:"Direct cash sale recorded from Worker Portal"
-    });
-    if(error)throw error;
+    for(let i=0;i<allocations.length;i++){
+      const allocation=allocations[i];
+      const splitAmount=i===allocations.length-1
+        ?Number((amount-allocations.slice(0,i).reduce((sum,a)=>sum+a.amount,0)).toFixed(2))
+        :Number((amount*allocation.quantity/quantity).toFixed(2));
+      allocation.amount=splitAmount;
+      const {data,error}=await db.rpc("ezelex_record_stock_cash_sale",{
+        p_idempotency_key:crypto.randomUUID(),p_stock_batch_id:allocation.batch.id,
+        p_sale_date:today(),p_quantity:allocation.quantity,p_sale_amount:splitAmount,
+        p_notes:"Direct cash sale recorded from Worker Portal (automatically allocated across available batches)"
+      });
+      if(error)throw error;
+      recovered+=Number(data?.cost_recovered||0);
+      profit+=Number(data?.trading_profit||0);
+      completed+=allocation.quantity;
+    }
     await Promise.all([loadStock(),loadStockHistory(),loadFinance()]);
-    msg("stockLiveMsg",`Cash sale recorded. Cost recovered: ${money(data?.cost_recovered||0)}; trading profit: ${money(data?.trading_profit||0)}.`,"success");
+    msg("stockLiveMsg",`Cash sale recorded: ${completed} crates. Cost recovered: ${money(recovered)}; trading profit: ${money(profit)}.`,"success");
   }catch(error){
-    msg("stockLiveMsg","Cash sale was not recorded: "+(error?.message||String(error)),"error");
+    await Promise.all([loadStock(),loadStockHistory(),loadFinance()]);
+    msg("stockLiveMsg",completed>0?`Only ${completed} of ${quantity} crates were recorded before an error. Please check the updated stock records before retrying. Error: ${error?.message||String(error)}`:"Cash sale was not recorded: "+(error?.message||String(error)),"error");
   }
 };
 
