@@ -1927,7 +1927,14 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
     const weekReports=(reports||[]).filter(r=>String(r.contract_id)===String(c.id)&&String(r.week_start||'').slice(0,10)===ws&&String(r.week_end||'').slice(0,10)===we);
     const weekLedger=(payments||[]).filter(p=>String(p.contract_id)===String(c.id)&&String(p.payment_date||p.created_at||'').slice(0,10)>=ws&&String(p.payment_date||p.created_at||'').slice(0,10)<=we);
     const historical=historicalWeeks.get(ws+'|'+we)||null;
-    const historicalDatePaid=weekLedger.filter(p=>String(p.source_type||'').toLowerCase()==='historical'&&!driverHistoricalAllocationInfo(p)&&!/historical excess credit/i.test(String(p.notes||''))).reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
+    // Admin historical allocations are retrospective records, not current
+    // overdue events. The Management Centre writes them as
+    // historical_weekly_allocation with payment_date equal to the allocated
+    // period end. Detect by source type as well as parsed allocation notes so
+    // older/variant note formats cannot turn historical weeks into warnings.
+    const hasHistoricalAllocation=weekLedger.some(p=>String(p.source_type||'').toLowerCase().includes('historical')&&!/historical excess credit/i.test(String(p.notes||'')));
+    if(hasHistoricalAllocation){wsDate.setUTCDate(wsDate.getUTCDate()+7);continue;}
+    const historicalDatePaid=0;
     const adjustmentPaid=weekLedger.filter(p=>String(p.source_type||'').toLowerCase()==='adjustment').reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
     const approvedReportRows=weekReports.filter(r=>String(r.status||'').toLowerCase()==='approved');
     const approvedReport=approvedReportRows.reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
