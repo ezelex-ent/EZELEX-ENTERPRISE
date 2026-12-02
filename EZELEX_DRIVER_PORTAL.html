@@ -1906,7 +1906,9 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
    if(weDate>=currentMonday)break;
    const ws=wsDate.toISOString().slice(0,10);
    const we=weDate.toISOString().slice(0,10);
-   if(endISO&&ws>endISO)break;
+   // Payment warnings follow the weekly payment schedule, not the contract's
+   // administrative end date. A completed scheduled week remains visible until
+   // its due payment is confirmed, even if the stored contract end date has passed.
    const dueAt=driverWeekPaymentDueAt(we);
    const isOverdue=gh.nowMs>=dueAt;
    const weekReports=(reports||[]).filter(r=>
@@ -1925,9 +1927,10 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
     .filter(r=>String(r.status||'').toLowerCase()==='approved')
     .reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
    const activeStart=new Date(Math.max(wsDate.getTime(),startDate.getTime()));
-   const contractEnd=endISO?new Date(endISO+'T00:00:00Z'):null;
-   const activeEnd=contractEnd&&contractEnd<weDate?contractEnd:weDate;
-   const activeDays=Math.max(0,Math.floor((activeEnd-activeStart)/86400000)+1);
+   // Do not shorten or suppress a scheduled payment week because of the
+   // contract_end_date field. The weekly target remains due for each full
+   // scheduled week after the contract start date.
+   const activeDays=Math.max(0,Math.floor((weDate-activeStart)/86400000)+1);
    const daily=Number(c.daily_target||0);
    const weekly=Number(c.weekly_target||daily*7);
    const normalExpected=activeDays>=7?weekly:daily*activeDays;
