@@ -1151,6 +1151,26 @@ function creditPaymentQtyForRows(rows){const ids=new Set((rows||[]).map(r=>Strin
 function creditPaymentsForWeek(weekStart){return (creditPaymentRows||[]).filter(p=>!p.reversed_at&&mondayDateISO(p.payment_date||p.created_at||today())===String(weekStart||""));}
 
 function calculateStock(){
+  if(editingStockGroupRows){
+    const rows=editingStockGroupRows, total=rows.reduce((a,r)=>a+Number(r.total_quantity||0),0),
+      sold=rows.reduce((a,r)=>a+Number(r.sold_quantity||0),0)+num("stockSold"),
+      damage=rows.reduce((a,r)=>a+Number(r.damage_quantity||0),0),
+      loss=rows.reduce((a,r)=>a+Number(r.loss_quantity||0),0),
+      credits=rows.reduce((a,r)=>a+window.EZELEXAccounting.creditForBatch(r.id,creditRows||[]).units,0),
+      remaining=rows.reduce((a,r)=>a+Number(r.remaining_quantity||0),0)-num("stockSold"),
+      unitCost=total?rows.reduce((a,r)=>a+Number(r.total_quantity||0)*Number(r.cost_per_unit||0),0)/total:0,
+      revenue=rows.reduce((a,r)=>a+Number(r.sales_revenue||0),0)+num("stockSold")*(Number($("sellPrice").value)||0),
+      soldCost=rows.reduce((a,r)=>a+Number(r.sold_cost||0),0)+num("stockSold")*unitCost;
+    const accounted=sold+damage+loss+credits;
+    $("calcTotal").textContent=total+" units";$("calcTotalValue").textContent=money(rows.reduce((a,r)=>a+Number(r.total_quantity||0)*Number(r.cost_per_unit||0),0));
+    $("calcSold").textContent=sold+" units";$("calcRevenue").textContent=money(revenue)+" revenue";
+    $("calcRemaining").textContent=Math.max(0,remaining+credits)+" units";$("calcRemainingValue").textContent=money(Math.max(0,remaining+credits)*unitCost)+" projected stock value";
+    $("calcUnitCost").textContent=money(unitCost);$("calcSoldCost").textContent=money(soldCost);
+    $("calcAccounted").textContent=accounted+" units";
+    $("calcAccountedNote").textContent=num("stockSold")>remaining?"Sold quantity exceeds combined available stock.":"Combined batches · sold quantity will be allocated automatically";
+    $("saveStockBtn").disabled=total<=0||num("stockSold")<0||num("stockSold")>remaining;
+    return;
+  }
   const total=num("stockTotal"),unitCost=num("costPerUnit"),price=num("sellPrice"),enteredSold=num("stockSold");
   const sold=editingStockId&&!stockCorrectionMode?Number(editingStockOriginal?.sold_quantity||0)+enteredSold:enteredSold;
   const damage=num("stockDamage"),loss=Number(editingStockOriginal?.loss_quantity||0);
@@ -1340,17 +1360,11 @@ async function loadStock(){
       if(r.stock_type==="carry_forward")g.hasOpening=true;
     });
     $("stockBody").innerHTML=[...productGroups.values()].map(g=>{
-      // Keep one consolidated product row and one Edit button. Edit the opening
-      // carry-forward balance first while it still has stock; after it is exhausted,
-      // continue with the next available batch. New purchases/reinvestments remain
-      // included in this same product summary and are not presented as extra rows.
-      const editable=
-        g.items.find(r=>r.stock_type==="carry_forward"&&Number(r.remaining_quantity||0)>0) ||
-        g.items.find(r=>Number(r.remaining_quantity||0)>0) ||
-        g.items.find(r=>r.stock_type==="carry_forward") ||
-        g.items[0] || null;
-      const editButton=editable
-        ? `<button type="button" class="primary" onclick="editStock('${esc(editable.id)}')">Edit</button>`
+      // The displayed row is consolidated across all purchases. Edit that same
+      // consolidated quantity, rather than opening only the first underlying batch.
+      const editIds=g.items.map(r=>String(r.id));
+      const editButton=g.items.length
+        ? `<button type="button" class="primary" onclick='editStockGroup(${JSON.stringify(editIds)})'>Edit</button>`
         : '<span class="muted">No stock record</span>';
       const saleButton=g.items.some(r=>Number(r.remaining_quantity||0)>0)
         ? `<button type="button" class="secondary" onclick='recordStockCashSale(${JSON.stringify(g.label).replace("<", "\\u003c")})'>Record Cash Sale</button>`
@@ -1373,51 +1387,39 @@ window.recordStockCashSale=async function(productName){
     !r.deleted_at && String(r.product_service||"")===String(productName||"") &&
     String(r.week_id||"")===String(currentStockWeek?.id||"") &&
     Number(r.remaining_quantity||0)>0
-  ).sort((a,b)=>String(a.stock_date||"").localeCompare(String(b.stock_date||"")));
-  if(!candidates.length){msg("stockLiveMsg","No available stock was found for this product in the current weekly book.","error");return;}
-  const totalAvailable=candidates.reduce((sum,r)=>sum+Number(r.remaining_quantity||0),0);
-  const quantityText=prompt(`How many crates of ${productName} were sold for cash? Total available: ${totalAvailable}`,"1");
+  );
+  if(!candidates.length){msg("stockLiveMsg","No available stock batch was found for this product in the current weekly book.","error");return;}
+  let batch=candidates[0];
+  if(candidates.length>1){
+    const choices=candidates.map((r,i)=>`${i+1}. ${dateOnly(r.stock_date)} — ${Number(r.remaining_quantity||0)} crates available (cost ${money(r.cost_per_unit||0)} each)`).join("\n");
+    const answer=prompt(`Choose the stock batch for ${productName}:\n${choices}\nEnter the batch number:` ,"1");
+    if(answer===null)return;
+    const index=Number(answer)-1;
+    if(!Number.isInteger(index)||index<0||index>=candidates.length){msg("stockLiveMsg","Invalid stock batch selection.","error");return;}
+    batch=candidates[index];
+  }
+  const available=Number(batch.remaining_quantity||0);
+  const quantityText=prompt(`How many crates of ${productName} were sold for cash? Available: ${available}`,"1");
   if(quantityText===null)return;
   const quantity=Number(quantityText);
-  if(!Number.isInteger(quantity)||quantity<=0||quantity>totalAvailable){msg("stockLiveMsg",`Enter a whole number of crates between 1 and ${totalAvailable}.`,"error");return;}
-  let previewLeft=quantity;const suggested=Number(candidates.reduce((sum,r)=>{const take=Math.min(previewLeft,Number(r.remaining_quantity||0));previewLeft-=take;return sum+take*Number(r.selling_price_per_unit||0);},0).toFixed(2));
+  if(!Number.isInteger(quantity)||quantity<=0||quantity>available){msg("stockLiveMsg","Enter a whole number of crates within the available physical stock.","error");return;}
+  const suggested=Number((quantity*Number(batch.selling_price_per_unit||0)).toFixed(2));
   const amountText=prompt(`Enter the total cash received for ${quantity} crates (GH₵):`,String(suggested));
   if(amountText===null)return;
   const amount=Number(amountText);
   if(!Number.isFinite(amount)||amount<0){msg("stockLiveMsg","Enter a valid cash sale amount.","error");return;}
-  // Allocate the sale automatically across the oldest available batches first.
-  // Each batch is still posted through the existing central, stock-locking RPC.
-  const allocations=[];let left=quantity;
-  for(const row of candidates){
-    if(left<=0)break;
-    const take=Math.min(left,Number(row.remaining_quantity||0));
-    if(take>0){allocations.push({batch:row,quantity:take});left-=take;}
-  }
-  if(left>0){msg("stockLiveMsg","Available stock changed. Refresh My Stock Records and try again.","error");return;}
-  if(!confirm(`Record ${quantity} crates of ${productName} sold for GH₵${amount.toFixed(2)}? The portal will automatically use ${allocations.map(a=>`${a.quantity} from ${dateOnly(a.batch.stock_date)}`).join(" and ")}.`))return;
-  let recovered=0,profit=0,completed=0;
+  if(!confirm(`Record ${quantity} crates of ${productName} sold for GH₵${amount.toFixed(2)}?`))return;
   try{
-    for(let i=0;i<allocations.length;i++){
-      const allocation=allocations[i];
-      const splitAmount=i===allocations.length-1
-        ?Number((amount-allocations.slice(0,i).reduce((sum,a)=>sum+a.amount,0)).toFixed(2))
-        :Number((amount*allocation.quantity/quantity).toFixed(2));
-      allocation.amount=splitAmount;
-      const {data,error}=await db.rpc("ezelex_record_stock_cash_sale",{
-        p_idempotency_key:crypto.randomUUID(),p_stock_batch_id:allocation.batch.id,
-        p_sale_date:today(),p_quantity:allocation.quantity,p_sale_amount:splitAmount,
-        p_notes:"Direct cash sale recorded from Worker Portal (automatically allocated across available batches)"
-      });
-      if(error)throw error;
-      recovered+=Number(data?.cost_recovered||0);
-      profit+=Number(data?.trading_profit||0);
-      completed+=allocation.quantity;
-    }
+    const {data,error}=await db.rpc("ezelex_record_stock_cash_sale",{
+      p_idempotency_key:crypto.randomUUID(),p_stock_batch_id:batch.id,
+      p_sale_date:today(),p_quantity:quantity,p_sale_amount:amount,
+      p_notes:"Direct cash sale recorded from Worker Portal"
+    });
+    if(error)throw error;
     await Promise.all([loadStock(),loadStockHistory(),loadFinance()]);
-    msg("stockLiveMsg",`Cash sale recorded: ${completed} crates. Cost recovered: ${money(recovered)}; trading profit: ${money(profit)}.`,"success");
+    msg("stockLiveMsg",`Cash sale recorded. Cost recovered: ${money(data?.cost_recovered||0)}; trading profit: ${money(data?.trading_profit||0)}.`,"success");
   }catch(error){
-    await Promise.all([loadStock(),loadStockHistory(),loadFinance()]);
-    msg("stockLiveMsg",completed>0?`Only ${completed} of ${quantity} crates were recorded before an error. Please check the updated stock records before retrying. Error: ${error?.message||String(error)}`:"Cash sale was not recorded: "+(error?.message||String(error)),"error");
+    msg("stockLiveMsg","Cash sale was not recorded: "+(error?.message||String(error)),"error");
   }
 };
 
@@ -1770,6 +1772,7 @@ async function writeStockHistory(before,after,action){
 ["stockTotal","capitalAmount","costPerUnit","sellPrice","stockSold","stockDamage"].forEach(id=>$(id).addEventListener("input",calculateStock));
 
 let editingStockId="";
+let editingStockGroupRows=null;
 function updateStockFormCreditSummary(batchId){
   const rows=(creditRows||[]).filter(c=>String(c.stock_batch_id||"")===String(batchId||""));
   const outstanding=rows.reduce((sum,c)=>sum+Math.max(0,Number(c.amount_due||0)-Number(c.amount_paid||0)),0);
@@ -1794,7 +1797,7 @@ $("openStockCreditBtn")?.addEventListener("click",()=>{
   msg("creditMsg","Recording credit against: "+esc(batch.product_service||"Stock")+". Enter the customer and quantity below.","success");
 });
 function startStockEdit(r){
-  editingStockId=r.id||""; editingStockOriginal={...r}; $("editingStockId").value=editingStockId; $("deleteStockBtn").style.display="inline-block";
+  editingStockGroupRows=null; editingStockId=r.id||""; editingStockOriginal={...r}; $("editingStockId").value=editingStockId; $("deleteStockBtn").style.display="inline-block";
   $("stockDate").value=dateOnly(r.stock_date)||today(); $("stockProduct").value=r.product_service||"";
   $("stockTotal").value=Number(r.total_quantity||0); $("capitalAmount").value=Number(r.capital_amount ?? r.purchase_total ?? 0); $("costPerUnit").value=Number(r.cost_per_unit ?? (Number(r.total_quantity||0)>0?Number(r.purchase_total||0)/Number(r.total_quantity||0):0));
   $("sellPrice").value=Number(r.selling_price_per_unit||0); $("stockSold").value=stockCorrectionMode?Number(r.sold_quantity||0):0; $("stockDamage").value=Number(r.damage_quantity||0); $("stockNotes").value=r.notes||"";
@@ -1803,6 +1806,27 @@ function startStockEdit(r){
   $("saveStockBtn").textContent="Update Stock Record"; $("cancelEditStockBtn").style.display="inline-block"; updateStockFormCreditSummary(r.id); calculateStock(); document.getElementById("stockForm").scrollIntoView({behavior:"smooth",block:"center"});
   msg("stockMsg",stockCorrectionMode?"Correction mode: enter the corrected cumulative sold quantity.":"Enter only the quantity sold in this transaction. It will be added to the previous sold total. Starting Capital is preserved.","success");
 }
+window.editStockGroup=async function(ids){
+  if(!currentUser||!profile)return msg("stockMsg","Please sign in again before editing stock.","error");
+  const rows=(liveStockRows||[]).filter(r=>ids.includes(String(r.id))&&!r.deleted_at);
+  if(!rows.length)return msg("stockMsg","These stock records are no longer loaded. Refresh My Stock Records.","error");
+  const weekIds=[...new Set(rows.map(r=>String(r.week_id||"")))];
+  if(weekIds.length!==1)return msg("stockMsg","These batches belong to different weekly books. Edit each week separately.","error");
+  const week=stockWeekRows.find(w=>String(w.id)===weekIds[0]);
+  if(week&&week.status==="closed"&&(!activeWeekCorrection||String(activeWeekCorrection.week_id)!==String(week.id)))return msg("stockMsg","This week is closed. Open its one-week correction session first.","error");
+  if(weekIds[0]&&weekIds[0]!==String(currentStockWeek?.id||"")&&(!activeWeekCorrection||String(activeWeekCorrection.week_id)!==weekIds[0]))return msg("stockMsg","Only the current week or the historical week opened for correction can be edited.","error");
+  editingStockGroupRows=rows;editingStockId="__GROUP__";editingStockOriginal=null;stockCorrectionMode=false;
+  const total=rows.reduce((a,r)=>a+Number(r.total_quantity||0),0),cost=total?rows.reduce((a,r)=>a+Number(r.total_quantity||0)*Number(r.cost_per_unit||0),0)/total:0;
+  const price=rows.find(r=>Number(r.selling_price_per_unit||0)>0)?.selling_price_per_unit||0;
+  $("editingStockId").value="__GROUP__";$("stockDate").value=today();$("stockProduct").value=rows[0].product_service||"";
+  $("stockTotal").value=total;$("costPerUnit").value=cost;$("sellPrice").value=price;$("stockSold").value=0;$("stockDamage").value=0;
+  $("stockNotes").value="Sale entry across consolidated batches";$("capitalAmountEditField")?.classList.add("hidden");
+  const label=$("stockSold")?.previousElementSibling;if(label)label.textContent="Sold Quantity to Add (combined stock)";
+  $("saveStockBtn").textContent="Update Stock Record";$("cancelEditStockBtn").style.display="inline-block";$("deleteStockBtn").style.display="none";
+  updateStockFormCreditSummary("");activateMainSection("stock");document.querySelectorAll(".stockSubItem").forEach(b=>b.classList.toggle("active",b.dataset.stockView==="manage"));document.querySelectorAll("[data-stock-panel]").forEach(panel=>panel.classList.toggle("active",panel.dataset.stockPanel==="manage"));calculateStock();
+  msg("stockMsg",`Combined edit: ${rows.reduce((a,r)=>a+Number(r.remaining_quantity||0),0)} crates are available across ${rows.length} purchase batches. Enter the total sold quantity once; it will be allocated automatically.`,"success");
+  setTimeout(()=>$("manageStockPanel")?.scrollIntoView({behavior:"smooth",block:"start"}),50);
+};
 window.editStock=async function(id){
   if(!currentUser||!profile){msg("stockMsg","Please sign in again before editing stock.","error");return;}
   // Existing records may use either the authenticated UUID or the legacy worker ID as owner key.
@@ -1820,7 +1844,7 @@ window.editStock=async function(id){
   setTimeout(()=>$("manageStockPanel")?.scrollIntoView({behavior:"smooth",block:"start"}),50);
 };
 function cancelStockEdit(){
-  editingStockId=""; editingStockOriginal=null; stockCorrectionMode=false; $("editingStockId").value=""; $("stockForm").reset(); $("capitalAmountEditField")?.classList.remove("hidden"); const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent="Sold Quantity"; $("stockDate").value=today(); $("stockSold").value=0; $("stockDamage").value=0; $("saveStockBtn").textContent="Save Stock Record"; $("cancelEditStockBtn").style.display="none"; $("deleteStockBtn").style.display="none"; updateStockFormCreditSummary(""); calculateStock(); msg("stockMsg","Edit cancelled","");
+  editingStockGroupRows=null; editingStockId=""; editingStockOriginal=null; stockCorrectionMode=false; $("editingStockId").value=""; $("stockForm").reset(); $("capitalAmountEditField")?.classList.remove("hidden"); const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent="Sold Quantity"; $("stockDate").value=today(); $("stockSold").value=0; $("stockDamage").value=0; $("saveStockBtn").textContent="Save Stock Record"; $("cancelEditStockBtn").style.display="none"; $("deleteStockBtn").style.display="none"; updateStockFormCreditSummary(""); calculateStock(); msg("stockMsg","Edit cancelled","");
 }
 $("cancelEditStockBtn").onclick=cancelStockEdit;
 $("deleteStockBtn").onclick=async()=>{
@@ -1832,6 +1856,25 @@ $("saveStockBtn").onclick=async()=>{
   if(saveButton.disabled)return;
   saveButton.disabled=true;
   try{
+  if(editingStockGroupRows){
+    const requested=Math.floor(num("stockSold"));
+    const rows=[...editingStockGroupRows].sort((a,b)=>Number(b.remaining_quantity||0)-Number(a.remaining_quantity||0));
+    const available=rows.reduce((a,r)=>a+Number(r.remaining_quantity||0),0);
+    if(!Number.isInteger(num("stockSold"))||requested<=0||requested>available){msg("stockMsg",`Enter a whole number from 1 to ${available} crates.`,"error");return;}
+    let left=requested;const allocations=[];
+    for(const r of rows){if(left<=0)break;const qty=Math.min(left,Number(r.remaining_quantity||0));if(qty>0){allocations.push({r,qty});left-=qty;}}
+    for(const {r,qty} of allocations){
+      const unit=Number(r.cost_per_unit||0),price=Number(r.selling_price_per_unit||0),oldSold=Number(r.sold_quantity||0),newSold=oldSold+qty;
+      const credit=window.EZELEXAccounting.creditForBatch(r.id,creditRows||[]),damage=Number(r.damage_quantity||0),loss=Number(r.loss_quantity||0);
+      const revenue=Number(r.sales_revenue||0)+qty*price,soldCost=Number(r.sold_cost||0)+qty*unit;
+      const remaining=Math.max(0,Number(r.remaining_quantity||0)-qty),remainingValue=remaining*unit;
+      const record={...r,sold_quantity:newSold,sales_revenue:revenue,sold_cost:soldCost,remaining_quantity:remaining,remaining_value:remainingValue,profit_loss:revenue-soldCost-Number(r.damage_value||damage*unit)-Number(r.loss_value||loss*unit),credit_sales_normalized:true};
+      const saved=await db.rpc("ezelex_update_stock_batch_with_purchase",{p_stock_batch_id:r.id,p_record:record,p_additional_purchase:null,p_idempotency_key:crypto.randomUUID()});
+      if(saved.error)throw new Error(saved.error.message||"A batch update failed");
+    }
+    editingStockGroupRows=null;editingStockId="";editingStockOriginal=null;stockCorrectionMode=false;$("editingStockId").value="";$("stockForm").reset();$("capitalAmountEditField")?.classList.remove("hidden");const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent="Sold Quantity";$("stockDate").value=today();$("stockSold").value=0;$("stockDamage").value=0;$("saveStockBtn").textContent="Save Stock Record";$("cancelEditStockBtn").style.display="none";$("deleteStockBtn").style.display="none";updateStockFormCreditSummary("");calculateStock();
+    await Promise.all([loadStock(),loadStockHistory(),loadStockWeeks()]);msg("stockMsg",`${requested} crates recorded across ${allocations.length} purchase batches.`,"success");return;
+  }
   let intakeWeek=currentStockWeek;
   const enteredStockDate=$("stockDate").value;
   const backdatedWeekStart=enteredStockDate?mondayDateISO(enteredStockDate):"";
@@ -1919,7 +1962,7 @@ $("saveStockBtn").onclick=async()=>{
   }
   const savedStockDate=record.stock_date;
   msg("stockMsg",wasEditing?"Stock updated and date/time history recorded.":"Stock record saved successfully and sent to Ezelex admin.","success");
-  editingStockId=""; editingStockOriginal=null; $("editingStockId").value=""; $("stockForm").reset(); $("capitalAmountEditField")?.classList.remove("hidden"); const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent="Sold Quantity"; $("stockDate").value=savedStockDate||today(); $("stockSold").value=0; $("stockDamage").value=0; $("saveStockBtn").textContent="Save Stock Record"; $("cancelEditStockBtn").style.display="none"; $("deleteStockBtn").style.display="none"; updateStockFormCreditSummary(""); calculateStock(); await Promise.all([loadStock(),loadStockHistory(),loadStockWeeks()]);
+  editingStockGroupRows=null; editingStockId=""; editingStockOriginal=null; $("editingStockId").value=""; $("stockForm").reset(); $("capitalAmountEditField")?.classList.remove("hidden"); const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent="Sold Quantity"; $("stockDate").value=savedStockDate||today(); $("stockSold").value=0; $("stockDamage").value=0; $("saveStockBtn").textContent="Save Stock Record"; $("cancelEditStockBtn").style.display="none"; $("deleteStockBtn").style.display="none"; updateStockFormCreditSummary(""); calculateStock(); await Promise.all([loadStock(),loadStockHistory(),loadStockWeeks()]);
   if(activeWeekCorrection)msg("weeklyStockMsg","Historical record saved. Continue correcting this week, then finish the one-time correction to reconcile and permanently lock it.","success");
   }catch(error){
     console.error("Stock save/update failed:",error);
