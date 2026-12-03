@@ -583,6 +583,316 @@ body:has(#loginSection:not(.hidden)) #forgotBox hr{border:0;border-top:1px solid
 @media(max-width:390px){.ez-session-meta{display:none}.ez-session-billboard{max-width:118px}.ez-session-welcome{max-width:78px}}
 html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125deg,rgba(9,29,45,.88),rgba(11,47,57,.78));border-color:rgba(147,213,224,.28)}
 </style>
+<style id="ezelex-login-v4-actual">
+:root{--ez-accent:#21866a;--ez-button-a:#176b54;}
+/* V4: browser-accurate compact framed login. This deliberately overrides
+   the earlier duplicate hero/emblem treatment without touching portal logic. */
+@media screen {
+ body:has(#loginSection:not(.hidden)){
+   min-height:100vh!important;
+   background:
+    radial-gradient(ellipse at 14% 18%,rgba(35,119,158,.13),transparent 31%),
+    radial-gradient(ellipse at 86% 78%,rgba(16,126,107,.10),transparent 29%),
+    linear-gradient(rgba(47,91,117,.045) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(47,91,117,.045) 1px,transparent 1px),
+    linear-gradient(135deg,#f6f9fb 0%,#e9f0f4 52%,#f8fafb 100%)!important;
+   background-size:auto,auto,34px 34px,34px 34px,auto!important;
+   background-attachment:fixed!important;
+ }
+ body:has(#loginSection:not(.hidden)) header{
+   position:relative!important;top:auto!important;min-height:62px!important;height:62px!important;
+   padding:0 clamp(16px,4vw,42px)!important;display:flex!important;align-items:center!important;
+   justify-content:space-between!important;gap:12px!important;
+   background:linear-gradient(110deg,#102b40,#173f55 58%,#0d4b50)!important;
+   border-bottom:2px solid var(--ez-accent,#21866a)!important;
+   box-shadow:0 8px 24px rgba(15,45,65,.12)!important;
+ }
+ body:has(#loginSection:not(.hidden)) .ez-top-brand{display:flex!important}
+ body:has(#loginSection:not(.hidden)) .ez-top-mark{
+   width:32px!important;height:32px!important;flex-basis:32px!important;border-radius:8px!important;
+ }
+ body:has(#loginSection:not(.hidden)) .ez-top-wordmark strong{font-size:12px!important;letter-spacing:.16em!important}
+ body:has(#loginSection:not(.hidden)) .ez-top-wordmark small{font-size:7px!important;letter-spacing:.26em!important}
+ body:has(#loginSection:not(.hidden)) .ez-session-billboard{display:none!important}
+ body:has(#loginSection:not(.hidden)) .driverMenuWrap{display:none!important}
+ body:has(#loginSection:not(.hidden)) #loginSection.login{
+   position:relative!important;isolation:isolate!important;overflow:visible!important;
+   display:block!important;width:min(410px,calc(100% - 32px))!important;max-width:410px!important;
+   min-height:0!important;margin:clamp(76px,11vh,104px) auto 36px!important;
+   padding:58px 32px 25px!important;
+   border:1px solid rgba(255,255,255,.94)!important;border-radius:5px!important;
+   background:linear-gradient(135deg,rgba(19,53,43,.84),rgba(15,45,39,.90) 62%,rgba(37,65,48,.87))!important;
+   box-shadow:0 20px 54px rgba(20,48,67,.13),inset 0 1px 0 rgba(255,255,255,.95)!important;
+   backdrop-filter:blur(22px)!important;-webkit-backdrop-filter:blur(22px)!important;
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection.login:before{
+   content:"";position:absolute;inset:7px;pointer-events:none;z-index:0;
+   border:1px solid rgba(255,255,255,.52);
+   background:linear-gradient(112deg,rgba(255,255,255,.075),transparent 42%,rgba(255,255,255,.035));
+   box-shadow:inset 0 0 18px rgba(255,255,255,.10);
+ }
+ body:has(#loginSection:not(.hidden)) .ez-auth-emblem{
+   position:absolute!important;z-index:5!important;top:-39px!important;left:50%!important;
+   transform:translateX(-50%)!important;width:94px!important;height:78px!important;
+   display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:4px!important;
+   padding:7px!important;border-radius:3px!important;
+   background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(228,238,242,.86))!important;
+   border:1px solid rgba(255,255,255,.98)!important;
+   box-shadow:0 9px 25px rgba(17,43,61,.16),inset 0 1px 0 #fff!important;
+ }
+ body:has(#loginSection:not(.hidden)) .ez-auth-monogram{
+   width:34px!important;height:34px!important;font-size:21px!important;
+   border-radius:1px!important;background:linear-gradient(145deg,#fff,#eaf2f5)!important;
+ }
+ body:has(#loginSection:not(.hidden)) .ez-auth-wordmark{font-size:8px!important;letter-spacing:1.8px!important;color:#18394c!important}
+ body:has(#loginSection:not(.hidden)) .ez-auth-wordmark small{font-size:5px!important;letter-spacing:2.2px!important}
+ body:has(#loginSection:not(.hidden)) .ez-login-hero{display:none!important}
+ body:has(#loginSection:not(.hidden)) #loginSection>h2{
+   position:relative!important;z-index:1!important;text-align:center!important;
+   margin:0 0 5px!important;padding:0!important;color:#f7fbff!important;
+   font-size:23px!important;line-height:1.2!important;font-weight:760!important;letter-spacing:-.5px!important;
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection>p{
+   position:relative!important;z-index:1!important;text-align:center!important;
+   margin:0 0 21px!important;color:rgba(235,245,249,.82)!important;
+   font-size:11px!important;line-height:1.45!important;
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection label{
+   position:relative!important;z-index:1!important;display:block!important;
+   margin:12px 0 6px!important;color:#f1f7fa!important;font-size:11px!important;font-weight:750!important;
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection input{
+   position:relative!important;z-index:1!important;width:100%!important;height:43px!important;
+   margin:0 0 8px!important;padding:0 12px!important;border-radius:2px!important;
+   border:1px solid rgba(255,255,255,.72)!important;
+   background:linear-gradient(110deg,rgba(255,255,255,.94),rgba(239,246,249,.84))!important;
+   color:#1b3042!important;font-size:13px!important;
+   box-shadow:inset 0 1px 3px rgba(26,47,62,.08),0 1px 0 rgba(255,255,255,.7)!important;
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection input::placeholder{color:#8998a2!important}
+ body:has(#loginSection:not(.hidden)) #loginSection input:focus{
+   outline:none!important;border-color:var(--ez-accent,#21866a)!important;
+   box-shadow:0 0 0 3px color-mix(in srgb,var(--ez-accent,#21866a) 24%,transparent),inset 0 1px 3px rgba(26,47,62,.05)!important;
+ }
+ body:has(#loginSection:not(.hidden)) #loginMsg{position:relative!important;z-index:1!important;font-size:12px!important}
+ body:has(#loginSection:not(.hidden)) #loginBtn{
+   position:relative!important;z-index:1!important;width:100%!important;height:44px!important;min-height:44px!important;
+   margin-top:9px!important;border-radius:2px!important;border:1px solid rgba(255,255,255,.85)!important;
+   background:linear-gradient(110deg,var(--ez-button-a,#176b54),var(--ez-accent,#168e9e) 58%,var(--ez-button-a,#176b54))!important;
+   color:#fff!important;font-size:12px!important;font-weight:850!important;letter-spacing:1.05px!important;
+   box-shadow:0 7px 18px rgba(25,85,112,.19),inset 0 1px 0 rgba(255,255,255,.36)!important;
+ }
+ body:has(#loginSection:not(.hidden)) #forgotBtn,
+ body:has(#loginSection:not(.hidden)) #backLoginBtn{
+   position:relative!important;z-index:1!important;width:100%!important;height:36px!important;min-height:36px!important;
+   margin-top:8px!important;border-radius:2px!important;
+   background:rgba(255,255,255,.24)!important;border:1px solid rgba(255,255,255,.48)!important;
+   color:#f3f8fa!important;font-size:11px!important;font-weight:700!important;
+   box-shadow:inset 0 1px 0 rgba(255,255,255,.45)!important;
+ }
+ body:has(#loginSection:not(.hidden)) #forgotBox{
+   position:relative!important;z-index:1!important;margin-top:12px!important;padding-top:10px!important;
+   border-top:1px solid rgba(255,255,255,.25)!important;
+ }
+ body:has(#loginSection:not(.hidden)) #forgotBox h3{font-size:14px!important;color:#fff!important}
+ body:has(#loginSection:not(.hidden)) #forgotBox p{font-size:11px!important;color:#e3edf1!important}
+ body:has(#loginSection:not(.hidden)) #forgotBox hr{border:0;border-top:1px solid rgba(255,255,255,.25)!important}
+ html[data-ez-theme="dark"] body:has(#loginSection:not(.hidden)){
+   background:radial-gradient(ellipse at 14% 18%,rgba(18,90,126,.26),transparent 31%),
+   radial-gradient(ellipse at 86% 78%,rgba(10,120,103,.18),transparent 29%),
+   linear-gradient(135deg,#071522,#0b2030 52%,#071722)!important;
+ }
+ html[data-ez-theme="dark"] body:has(#loginSection:not(.hidden)) #loginSection.login{
+   background:linear-gradient(135deg,rgba(7,28,23,.95),rgba(8,34,28,.97) 62%,rgba(18,39,28,.96))!important;
+   border-color:rgba(173,218,232,.52)!important;
+ }
+ html[data-ez-theme="dark"] body:has(#loginSection:not(.hidden)) #loginSection>h2,
+ html[data-ez-theme="dark"] body:has(#loginSection:not(.hidden)) #loginSection label{color:#f4fbff!important}
+ @media(max-width:600px){
+   body:has(#loginSection:not(.hidden)) header{height:54px!important;min-height:54px!important;padding:0 15px!important}
+   body:has(#loginSection:not(.hidden)) #loginSection.login{
+     width:min(370px,calc(100% - 30px))!important;margin:clamp(68px,10vh,88px) auto 24px!important;
+     padding:53px 22px 21px!important;
+   }
+   body:has(#loginSection:not(.hidden)) .ez-auth-emblem{width:86px!important;height:72px!important;top:-36px!important}
+   body:has(#loginSection:not(.hidden)) #loginSection>h2{font-size:21px!important}
+   body:has(#loginSection:not(.hidden)) #loginSection input{height:44px!important;font-size:16px!important}
+ }
+ @media(max-height:700px){
+   body:has(#loginSection:not(.hidden)) #loginSection.login{margin-top:68px!important;padding-top:48px!important}
+   body:has(#loginSection:not(.hidden)) .ez-auth-emblem{top:-34px!important}
+ }
+}
+</style>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
+
+<style id="ezelex-reference-login-final">
+:root{--ez-accent:#23866a;--ez-button-a:#176b54;}
+@media screen {
+ body:has(#loginSection:not(.hidden)){
+   min-height:100vh!important;overflow-x:hidden!important;position:relative!important;
+   background-color:#e5edf1!important;
+   background-image:
+    linear-gradient(rgba(66,103,123,.075) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(66,103,123,.075) 1px,transparent 1px),
+    radial-gradient(ellipse at 50% 44%,rgba(255,255,255,.88),rgba(237,244,247,.48) 52%,rgba(218,230,236,.85) 100%)!important;
+   background-size:48px 48px,48px 48px,100% 100%!important;
+   background-attachment:fixed!important;
+ }
+ body:has(#loginSection:not(.hidden))::before{
+   content:"";position:fixed;z-index:0;pointer-events:none;width:54vw;height:54vw;
+   min-width:440px;min-height:440px;right:-17vw;top:43vh;border:1.5px solid #23866a66;
+   border-radius:50%;box-shadow:0 0 0 1px rgba(255,255,255,.35),inset 0 0 45px rgba(255,255,255,.15);
+ }
+ body:has(#loginSection:not(.hidden))::after{
+   content:"";position:fixed;z-index:0;pointer-events:none;inset:0;
+   background:linear-gradient(118deg,transparent 0 46%,rgba(255,255,255,.18) 46.1%,transparent 46.5%),
+   radial-gradient(circle at 13% 18%,rgba(255,255,255,.55) 0 1px,transparent 2px),
+   radial-gradient(circle at 82% 26%,rgba(255,255,255,.65) 0 1px,transparent 2px);
+   opacity:.8
+ }
+ body:has(#loginSection:not(.hidden)) header{
+   position:absolute!important;top:0!important;left:0!important;right:0!important;z-index:20!important;
+   height:122px!important;min-height:122px!important;padding:28px 3%!important;
+   display:flex!important;align-items:flex-start!important;justify-content:space-between!important;
+   gap:12px!important;background:transparent!important;border:0!important;box-shadow:none!important;
+ }
+ body:has(#loginSection:not(.hidden)) .ez-top-brand{
+   display:flex!important;align-items:center!important;gap:12px!important;
+   width:235px!important;height:65px!important;min-width:235px!important;padding:9px 13px 9px 10px!important;
+   border-radius:13px!important;background:linear-gradient(120deg,#102b3b,#0b2433)!important;
+   border:1px solid rgba(255,255,255,.46)!important;
+   box-shadow:0 10px 25px rgba(17,44,61,.16),inset 0 1px 0 rgba(255,255,255,.22)!important;
+ }
+ body:has(#loginSection:not(.hidden)) .ez-top-mark{
+   width:45px!important;height:45px!important;flex:0 0 45px!important;border-radius:7px!important;
+   border:1px solid rgba(255,255,255,.7)!important;background:linear-gradient(145deg,#1c6473,#123f55)!important;
+   color:#fff!important;font-size:19px!important
+ }
+ body:has(#loginSection:not(.hidden)) .ez-top-wordmark strong{font-size:13px!important;letter-spacing:.12em!important;color:#fff!important}
+ body:has(#loginSection:not(.hidden)) .ez-top-wordmark small{font-size:8px!important;letter-spacing:.28em!important;color:#d2e4eb!important}
+ body:has(#loginSection:not(.hidden)) header:after{
+   content:"WORKER PORTAL";display:block;margin:16px 0 0 auto;
+   color:#315b6d;font-size:10px;font-weight:850;letter-spacing:.12em
+ }
+ body:has(#loginSection:not(.hidden)) .ez-session-billboard,
+ body:has(#loginSection:not(.hidden)) .driverMenuWrap{display:none!important}
+ body:has(#loginSection:not(.hidden)) #loginSection.login{
+   position:relative!important;z-index:5!important;isolation:isolate!important;overflow:visible!important;
+   display:block!important;width:min(420px,calc(100% - 34px))!important;max-width:420px!important;
+   min-height:0!important;margin:clamp(190px,27vh,246px) auto 70px!important;
+   padding:75px 66px 30px!important;border:1px solid rgba(255,255,255,.98)!important;
+   border-radius:3px!important;
+   background:linear-gradient(108deg,rgba(245,250,252,.42) 0 43%,rgba(22,55,45,.80) 43.2% 100%)!important;
+   box-shadow:0 18px 48px rgba(28,57,73,.12),inset 0 1px 0 rgba(255,255,255,.9)!important;
+   backdrop-filter:blur(19px)!important;-webkit-backdrop-filter:blur(19px)!important;
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection.login:before{
+   content:"";position:absolute;inset:7px;z-index:0;pointer-events:none;
+   border:1px solid rgba(255,255,255,.72);
+   background:linear-gradient(115deg,rgba(255,255,255,.08),transparent 48%,rgba(255,255,255,.035));
+   box-shadow:inset 0 0 18px rgba(255,255,255,.08)
+ }
+ body:has(#loginSection:not(.hidden)) .ez-auth-emblem{
+   position:absolute!important;z-index:8!important;top:-54px!important;left:50%!important;
+   transform:translateX(-50%)!important;width:104px!important;height:104px!important;
+   display:grid!important;place-items:center!important;padding:9px!important;
+   border-radius:2px!important;background:linear-gradient(145deg,#f8fcfd,#e5eff2)!important;
+   border:1px solid #fff!important;box-shadow:0 9px 25px rgba(20,48,65,.16),inset 0 1px 0 #fff!important
+ }
+ body:has(#loginSection:not(.hidden)) .ez-auth-monogram{
+   display:grid!important;place-items:center!important;width:85px!important;height:85px!important;
+   border:1px solid #23866a!important;border-radius:1px!important;color:#1a3445!important;
+   background:linear-gradient(145deg,#f4fafb,#e6f0f3)!important;
+   font:800 49px/1 Georgia,serif!important;box-shadow:inset 0 1px 4px #fff!important
+ }
+ body:has(#loginSection:not(.hidden)) .ez-login-inner-brand{
+   position:relative!important;z-index:2!important;text-align:center!important;
+   margin:0 0 38px!important;color:#e9f3f7!important;font-size:10px!important;
+   font-weight:900!important;letter-spacing:3px!important;text-shadow:0 1px 3px rgba(0,0,0,.18)!important
+ }
+ body:has(#loginSection:not(.hidden)) .ez-login-inner-brand small{display:block;margin-top:5px;font-size:6px;letter-spacing:3px;color:#d1e0e7}
+ body:has(#loginSection:not(.hidden)) #loginSection>h2{
+   position:relative!important;z-index:2!important;text-align:center!important;
+   color:#f8fbfc!important;font-size:28px!important;line-height:1.12!important;
+   font-weight:850!important;letter-spacing:.015em!important;margin:0 0 5px!important
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection>p.ez-login-caption{
+   position:relative!important;z-index:2!important;text-align:center!important;
+   color:rgba(234,244,248,.78)!important;font-size:8px!important;font-weight:800!important;
+   letter-spacing:.12em!important;line-height:1.4!important;margin:0 0 28px!important
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection label:not(.ez-remember){
+   position:relative!important;z-index:2!important;display:block!important;
+   margin:12px 0 6px!important;color:#eaf3f7!important;font-size:9px!important;
+   font-weight:850!important;letter-spacing:.08em!important;text-transform:uppercase!important
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection input:not([type=checkbox]){
+   position:relative!important;z-index:2!important;width:100%!important;height:49px!important;
+   margin:0 0 7px!important;padding:0 15px!important;border-radius:2px!important;
+   border:1px solid rgba(255,255,255,.82)!important;
+   background:linear-gradient(110deg,rgba(255,255,255,.98),rgba(237,245,248,.91))!important;
+   color:#1c3444!important;font-size:13px!important;box-shadow:inset 0 1px 3px rgba(20,43,57,.08)!important
+ }
+ body:has(#loginSection:not(.hidden)) #loginSection input::placeholder{color:#82919a!important}
+ body:has(#loginSection:not(.hidden)) .ez-login-options{
+   position:relative!important;z-index:2!important;display:flex!important;align-items:center!important;
+   justify-content:space-between!important;gap:8px!important;margin:15px 0 12px!important
+ }
+ body:has(#loginSection:not(.hidden)) .ez-remember{
+   display:flex!important;align-items:center!important;gap:6px!important;margin:0!important;
+   color:#e5eff3!important;font-size:8px!important;font-weight:650!important;white-space:nowrap!important
+ }
+ body:has(#loginSection:not(.hidden)) .ez-remember input{
+   width:12px!important;height:12px!important;margin:0!important;accent-color:#23866a!important
+ }
+ body:has(#loginSection:not(.hidden)) #forgotBtn{
+   width:auto!important;min-height:0!important;height:auto!important;margin:0!important;padding:0!important;
+   border:0!important;background:transparent!important;color:#e8f2f6!important;
+   font-size:8px!important;font-weight:750!important;box-shadow:none!important
+ }
+ body:has(#loginSection:not(.hidden)) #loginBtn{
+   position:relative!important;z-index:2!important;width:100%!important;height:45px!important;min-height:45px!important;
+   margin-top:5px!important;border-radius:2px!important;border:1px solid rgba(255,255,255,.9)!important;
+   background:linear-gradient(105deg,#176b54,#269477 55%,#176b54)!important;color:#fff!important;
+   font-size:11px!important;font-weight:900!important;letter-spacing:1.2px!important;
+   box-shadow:inset 0 1px 0 rgba(255,255,255,.34),0 7px 17px rgba(7,43,58,.18)!important
+ }
+ body:has(#loginSection:not(.hidden)) #loginMsg{position:relative!important;z-index:3!important;font-size:11px!important}
+ body:has(#loginSection:not(.hidden)) #forgotBox{position:relative!important;z-index:2!important;margin-top:12px!important;padding-top:10px!important;border-top:1px solid rgba(255,255,255,.28)!important}
+ body:has(#loginSection:not(.hidden)) #forgotBox h3{color:#fff!important;font-size:14px!important}
+ body:has(#loginSection:not(.hidden)) #forgotBox p{color:#e5eff3!important;font-size:10px!important}
+ html[data-ez-theme="dark"] body:has(#loginSection:not(.hidden)){
+   background-color:#081824!important;background-image:
+   linear-gradient(rgba(115,172,194,.09) 1px,transparent 1px),
+   linear-gradient(90deg,rgba(115,172,194,.09) 1px,transparent 1px),
+   radial-gradient(ellipse at 50% 44%,#173447,#071522 76%)!important;
+   background-size:48px 48px,48px 48px,100% 100%!important
+ }
+ html[data-ez-theme="dark"] body:has(#loginSection:not(.hidden)) #loginSection.login{
+   background:linear-gradient(108deg,rgba(17,43,58,.72) 0 43%,rgba(4,18,30,.92) 43.2% 100%)!important;
+   border-color:rgba(184,222,234,.68)!important
+ }
+ @media(max-width:650px){
+   body:has(#loginSection:not(.hidden)) header{height:92px!important;min-height:92px!important;padding:18px 15px!important}
+   body:has(#loginSection:not(.hidden)) .ez-top-brand{width:205px!important;min-width:205px!important;height:58px!important;padding:7px 10px 7px 8px!important}
+   body:has(#loginSection:not(.hidden)) .ez-top-mark{width:39px!important;height:39px!important;flex-basis:39px!important}
+   body:has(#loginSection:not(.hidden)) header:after{font-size:8px;margin-top:12px}
+   body:has(#loginSection:not(.hidden)) #loginSection.login{
+     width:min(420px,calc(100% - 30px))!important;margin:clamp(170px,24vh,210px) auto 35px!important;
+     padding:67px 30px 25px!important
+   }
+   body:has(#loginSection:not(.hidden)) .ez-auth-emblem{width:88px!important;height:88px!important;top:-45px!important}
+   body:has(#loginSection:not(.hidden)) .ez-auth-monogram{width:70px!important;height:70px!important;font-size:40px!important}
+   body:has(#loginSection:not(.hidden)) #loginSection>h2{font-size:24px!important}
+   body:has(#loginSection:not(.hidden)) #loginSection input:not([type=checkbox]){height:47px!important;font-size:16px!important}
+ }
+ @media(max-width:390px){
+   body:has(#loginSection:not(.hidden)) #loginSection.login{padding-left:22px!important;padding-right:22px!important}
+   body:has(#loginSection:not(.hidden)) .ez-login-inner-brand{margin-bottom:26px!important}
+ }
+}
+</style>
 </head>
 <body>
 <div id="globalToast" role="alert" aria-live="assertive"></div>
@@ -602,23 +912,22 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
 <section id="loginSection" class="login">
   <div class="ez-auth-emblem" aria-hidden="true">
     <span class="ez-auth-monogram">E</span>
-    <span class="ez-auth-wordmark">EZELEX <small>ENTERPRISE</small></span>
+    
   </div>
-  <div class="ez-login-hero" aria-hidden="true">
-    <div class="ez-login-brand"><span class="ez-brand-mark">E</span><span>EZELEX <small>ENTERPRISE</small></span></div>
-    <div class="ez-hero-copy"><span class="ez-login-kicker">WORKER ACCESS / STOCK &amp; SALES</span><strong>WORKER PORTAL</strong><span class="ez-hero-caption">Stock, sales &amp; account access</span></div>
-    <div class="ez-orbit ez-orbit-one"></div><div class="ez-orbit ez-orbit-two"></div><div class="ez-signal-line"></div>
-    <div class="ez-secure-pill"><span></span>Secure worker access</div>
-  </div>
+<div class="ez-login-inner-brand">EZELEX <small>ENTERPRISE</small></div>
   <h2>Worker Login</h2>
-  <p>Sign in with your Ezelex Enterprise worker account.</p>
+  <p class="ez-login-caption">SECURE WORKER ACCESS</p>
   <div id="loginMsg"></div>
   <label>Email</label>
   <input id="email" type="email" placeholder="Worker email address">
   <label>Password</label>
   <input id="password" type="password" placeholder="Password">
+  <div class="ez-login-options">
+    <label class="ez-remember"><input id="ezRememberEmail" type="checkbox"> <span>Remember me</span></label>
+    <button id="forgotBtn" class="secondary" type="button" style="width:100%;margin-top:10px">Forgot password?</button>
+  </div>
   <button id="loginBtn" class="primary" style="width:100%">Sign in</button>
-  <button id="forgotBtn" class="secondary" type="button" style="width:100%;margin-top:10px">Forgot password?</button>
+  
   <div id="forgotBox" class="hidden" style="margin-top:18px">
     <hr>
     <h3>Reset your password</h3>
@@ -3524,6 +3833,27 @@ body:has(#loginSection:not(.hidden)) {
  window.addEventListener('pagehide',()=>{if(timer)clearInterval(timer);});
 })();
 
+</script>
+
+<script id="ezelex-login-remember-email">
+(function(){
+ const box=document.getElementById('ezRememberEmail');
+ const email=document.getElementById('email');
+ if(!box||!email)return;
+ try{
+  const saved=localStorage.getItem('ezelex_login_email');
+  if(saved){email.value=saved;box.checked=true;}
+ }catch(e){}
+ box.addEventListener('change',function(){
+  try{
+   if(box.checked){if(email.value.trim())localStorage.setItem('ezelex_login_email',email.value.trim());}
+   else localStorage.removeItem('ezelex_login_email');
+  }catch(e){}
+ });
+ email.addEventListener('change',function(){
+  try{if(box.checked)localStorage.setItem('ezelex_login_email',email.value.trim());}catch(e){}
+ });
+})();
 </script>
 </body>
 </html>
