@@ -253,6 +253,30 @@ img,canvas,svg,video{max-width:100%}
   .capital-chart-value{grid-column:1}
 }
 
+
+/* EZELEX WORKER — premium access experience and authenticated theme control */
+:root{color-scheme:light}
+body{background:radial-gradient(ellipse at 9% 12%,rgba(16,135,86,.18),transparent 31%),radial-gradient(ellipse at 92% 78%,rgba(185,137,61,.13),transparent 27%),linear-gradient(135deg,#fbfdf9 0%,#edf5ef 48%,#f9fbf7 100%);background-attachment:fixed}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;opacity:.25;background-image:linear-gradient(rgba(29,102,69,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(29,102,69,.07) 1px,transparent 1px);background-size:40px 40px;mask-image:linear-gradient(to bottom,black,transparent 90%)}
+.login{position:relative;isolation:isolate;overflow:hidden;width:min(510px,calc(100% - 28px));max-width:510px;margin:clamp(24px,6vh,68px) auto 44px;padding:0 30px 30px;border:1px solid rgba(255,255,255,.9);border-radius:25px;background:rgba(255,255,255,.9);box-shadow:0 28px 80px rgba(24,73,48,.15),0 4px 14px rgba(24,73,48,.06);backdrop-filter:blur(22px)}
+.ez-login-hero{height:190px;position:relative;overflow:hidden;margin:0 -30px 27px;padding:23px 28px;color:#fff;background:radial-gradient(circle at 78% 30%,rgba(189,231,132,.35),transparent 24%),linear-gradient(118deg,#102b25 0%,#17613f 54%,#94713c 125%)}
+.ez-login-hero:before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 15%,rgba(255,255,255,.16) 48%,transparent 62%);transform:skewX(-20deg) translateX(30%)}
+.ez-login-hero:after{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,rgba(225,255,231,.25) 1px,transparent 1.5px),linear-gradient(rgba(225,255,231,.08) 1px,transparent 1px);background-size:19px 19px,38px 38px;mask-image:radial-gradient(ellipse at 78% 45%,black,transparent 68%)}
+.ez-login-brand{position:relative;z-index:2;display:flex;align-items:center;gap:9px;font-weight:900;letter-spacing:.12em;font-size:12px}.ez-login-brand small{display:block;font-size:8px;letter-spacing:.28em;color:#c9edcf;margin-top:3px}.ez-brand-mark{display:grid;place-items:center;width:34px;height:34px;border:1px solid rgba(255,255,255,.62);border-radius:11px;background:linear-gradient(145deg,rgba(255,255,255,.32),rgba(255,255,255,.04));box-shadow:inset 0 1px 0 #fff8,0 5px 18px #001b3855;font-size:19px}
+.ez-hero-copy{position:relative;z-index:2;margin-top:20px;display:flex;flex-direction:column;gap:3px}.ez-login-kicker{font-size:9px;font-weight:850;letter-spacing:.19em;color:#d5f3a7}.ez-hero-copy strong{font-size:clamp(20px,4vw,27px);letter-spacing:-.04em;text-shadow:0 2px 12px #001a3855}.ez-hero-caption{font-size:11px;color:#e1f0df}
+.ez-secure-pill{position:absolute;z-index:3;right:22px;bottom:18px;display:flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid #d2f3c655;border-radius:99px;background:#102b2588;color:#f0ffe8;font-size:9px;font-weight:800;letter-spacing:.08em;backdrop-filter:blur(12px)}.ez-secure-pill span{width:6px;height:6px;border-radius:50%;background:#8ff0ad;box-shadow:0 0 0 4px #8ff0ad22}
+.ez-orbit{position:absolute;z-index:1;border:1px solid #d5f5bd44;border-radius:50%;transform:rotate(-24deg)}.ez-orbit-one{width:180px;height:78px;right:-12px;top:36px}.ez-orbit-two{width:145px;height:56px;right:8px;top:47px;transform:rotate(36deg)}.ez-signal-line{position:absolute;right:45px;top:90px;width:100px;height:1px;background:linear-gradient(90deg,transparent,#d5ffad,transparent);box-shadow:0 0 12px #d5ffad}
+#loginSection>h2,#passwordRecovery>h2{font-size:25px;color:#17372a;margin:0 0 5px;letter-spacing:-.04em}#loginSection>p,#passwordRecovery>p{font-size:13px;color:#687f70;margin:0 0 19px;line-height:1.55}#loginSection label,#passwordRecovery label{font-size:12px;color:#315640;font-weight:800;letter-spacing:.02em}#loginSection input,#passwordRecovery input{height:49px;border-radius:12px;border:1px solid #d7e5d9;background:rgba(250,253,249,.94);padding:0 14px;color:#1b382a;box-shadow:inset 0 1px 2px #18395708}#loginSection input:focus,#passwordRecovery input:focus{border-color:#27936a;box-shadow:0 0 0 4px #239c641c}
+#loginBtn,#updatePasswordBtn,#sendResetBtn{position:relative;overflow:hidden;border:1px solid #8dd2a2;background:linear-gradient(110deg,#155d3c 0%,#18815b 54%,#98743d 130%);min-height:51px;border-radius:13px;box-shadow:inset 0 1px 0 #ffffff88,0 9px 22px #176b482b;font-size:14px;letter-spacing:.02em}#loginBtn:before,#updatePasswordBtn:before,#sendResetBtn:before{content:"";position:absolute;top:-80%;left:-35%;width:28%;height:260%;transform:rotate(24deg);background:linear-gradient(90deg,transparent,#ffffff66,transparent);transition:left .65s}#loginBtn:hover:before,#updatePasswordBtn:hover:before,#sendResetBtn:hover:before{left:120%}#forgotBtn,#backLoginBtn{min-height:47px;border-radius:12px;background:#edf4ed;color:#315640;border:1px solid #dce9dc;font-size:13px}
+#loginMsg,#resetMsg,#recoveryMsg{font-size:13px}#forgotBox{padding-top:8px;border-top:1px solid #e7eee7}#forgotBox h3{color:#1c5135;font-size:17px}
+html[data-ez-theme="dark"] body{background:radial-gradient(ellipse at 12% 10%,#17613f66,transparent 32%),radial-gradient(ellipse at 90% 80%,#98713c55,transparent 30%),linear-gradient(145deg,#071710,#10271c 55%,#091a13);color:#e8f6eb}
+html[data-ez-theme="dark"] body:before{opacity:.2;background-image:linear-gradient(#a6e8bd16 1px,transparent 1px),linear-gradient(90deg,#a6e8bd16 1px,transparent 1px)}
+html[data-ez-theme="dark"] .login{background:rgba(10,31,22,.95);border-color:#315c43;box-shadow:0 28px 80px #0007,0 0 0 1px #8de3a212}
+html[data-ez-theme="dark"] #loginSection>h2,html[data-ez-theme="dark"] #passwordRecovery>h2{color:#f0fff3}html[data-ez-theme="dark"] #loginSection>p,html[data-ez-theme="dark"] #passwordRecovery>p{color:#afcbb7}html[data-ez-theme="dark"] #loginSection label,html[data-ez-theme="dark"] #passwordRecovery label{color:#cce6d2}html[data-ez-theme="dark"] #loginSection input,html[data-ez-theme="dark"] #passwordRecovery input{background:#0a1f16;border-color:#315b43;color:#effff2}html[data-ez-theme="dark"] #forgotBtn,html[data-ez-theme="dark"] #backLoginBtn{background:#1b3a2a;border-color:#315b43;color:#e0f4e5}html[data-ez-theme="dark"] #forgotBox{border-color:#31513c}
+.ez-theme-menu-action{display:flex!important;align-items:center;gap:10px;width:100%;min-height:46px!important;padding:10px 12px!important;border:1px solid #d5e7d9!important;border-radius:10px!important;background:linear-gradient(110deg,#eff8f0,#e9f3e9)!important;color:#22533a!important;text-align:left!important;font-weight:800!important}.ez-theme-menu-action .ez-theme-icon{display:grid;place-items:center;width:25px;height:25px;border-radius:8px;background:#d9efdf;color:#17613f;font-size:16px}.ez-theme-menu-action .ez-theme-label{flex:1}.ez-theme-menu-action .ez-theme-state{font-size:9px;letter-spacing:.12em;color:#668271}
+html[data-ez-theme="dark"] .ez-theme-menu-action{background:linear-gradient(110deg,#183c2b,#28452d)!important;border-color:#47734f!important;color:#e4f8e8!important}html[data-ez-theme="dark"] .ez-theme-menu-action .ez-theme-icon{background:#28583b;color:#c9f5d2}html[data-ez-theme="dark"] .ez-theme-menu-action .ez-theme-state{color:#a8c9af}
+@media(max-width:600px){.login{width:calc(100% - 22px);margin:20px auto 28px;padding:0 20px 22px;border-radius:21px}.ez-login-hero{height:174px;margin:0 -20px 22px;padding:20px}.ez-hero-copy{margin-top:17px}.ez-secure-pill{right:15px;bottom:13px;font-size:8px}#loginSection>h2,#passwordRecovery>h2{font-size:23px}#loginSection input,#passwordRecovery input{height:47px}}
+
 </style>
 </head>
 <body>
@@ -267,6 +291,12 @@ img,canvas,svg,video{max-width:100%}
 </header>
 
 <section id="loginSection" class="login">
+  <div class="ez-login-hero" aria-hidden="true">
+    <div class="ez-login-brand"><span class="ez-brand-mark">E</span><span>EZELEX <small>ENTERPRISE</small></span></div>
+    <div class="ez-hero-copy"><span class="ez-login-kicker">WORKER ACCESS / BUSINESS OPERATIONS</span><strong>BUSINESS OPERATIONS</strong><span class="ez-hero-caption">Worker workspace · Connected workspace</span></div>
+    <div class="ez-orbit ez-orbit-one"></div><div class="ez-orbit ez-orbit-two"></div><div class="ez-signal-line"></div>
+    <div class="ez-secure-pill"><span></span>Secure worker access</div>
+  </div>
   <h2>Worker Login</h2>
   <p>Sign in with your Ezelex Enterprise worker account.</p>
   <div id="loginMsg"></div>
@@ -329,6 +359,8 @@ img,canvas,svg,video{max-width:100%}
       <button type="button" class="menuItem" data-tab="communication">Communication</button>
       <button type="button" class="menuItem" data-tab="profile">My Profile</button>
       <button type="button" class="menuItem" data-tab="contract">My Contract</button>
+      <div class="menuDivider"></div>
+      <button type="button" id="ezWorkerThemeToggle" class="menuItem ez-theme-menu-action" aria-pressed="false"><span class="ez-theme-icon" aria-hidden="true">◐</span><span class="ez-theme-label">Enable dark mode</span><span class="ez-theme-state">LIGHT</span></button>
       <div class="menuDivider"></div>
       <button type="button" id="menuLogout" class="menuItem" style="color:#b42318">Log out</button>
     </nav>
@@ -2974,7 +3006,7 @@ html[data-ez-theme="dark"] .stockNote{background:#2e2a17;border-color:#79602a;co
 html[data-ez-theme="dark"] #globalToast{box-shadow:0 10px 30px #0008}
 html[data-ez-theme="dark"] .badge,html[data-ez-theme="dark"] .success{background:#10402b;color:#b7f7d0}
 html[data-ez-theme="dark"] .error{background:#421f2a;color:#ffd5dc}
-#ezWorkerThemeToggle{background:rgba(7,27,18,.8);color:#e6fff0;border:1px solid #58a879;border-radius:999px;padding:9px 13px;min-height:40px;font-size:12px;white-space:nowrap}
+
 html[data-ez-theme="dark"] .stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 html[data-ez-theme="dark"] .stat,html[data-ez-theme="dark"] .stockCard,html[data-ez-theme="dark"] .resultCard{padding:12px;border-radius:11px}
 @media(max-width:700px){html[data-ez-theme="dark"] .login{margin:22px 10px;padding:23px 19px}html[data-ez-theme="dark"] .stats,html[data-ez-theme="dark"] .stockGrid,html[data-ez-theme="dark"] .resultGrid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:7px}html[data-ez-theme="dark"] .stat,html[data-ez-theme="dark"] .stockCard,html[data-ez-theme="dark"] .resultCard{padding:9px;min-height:0}html[data-ez-theme="dark"] .stat strong,html[data-ez-theme="dark"] .stockCard strong,html[data-ez-theme="dark"] .resultCard strong{font-size:15px}html[data-ez-theme="dark"] header{flex-wrap:wrap}#ezWorkerThemeToggle{margin-left:auto}}
@@ -2982,8 +3014,18 @@ html[data-ez-theme="dark"] .stat,html[data-ez-theme="dark"] .stockCard,html[data
 html[data-ez-theme="light"]{color-scheme:light}
 </style>
 <script id="ezelex-worker-theme-controller">
-(()=>{const root=document.documentElement,key="ezelex-worker-theme";let theme="dark";try{theme=localStorage.getItem(key)||"dark"}catch(e){}const apply=()=>{root.dataset.ezTheme=theme;const b=document.getElementById("ezWorkerThemeToggle");if(b){b.textContent=theme==="dark"?"☼  Light mode":"◐  Dark mode";b.setAttribute("aria-pressed",String(theme==="dark"))}};const mount=()=>{const h=document.querySelector("header");if(!h||document.getElementById("ezWorkerThemeToggle"))return;const b=document.createElement("button");b.id="ezWorkerThemeToggle";b.type="button";b.addEventListener("click",()=>{theme=theme==="dark"?"light":"dark";try{localStorage.setItem(key,theme)}catch(e){}apply()});h.appendChild(b);apply()};apply();if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mount);else mount()})();
+(()=>{
+ const root=document.documentElement,portal=document.getElementById("portal"),button=document.getElementById("ezWorkerThemeToggle"),key="ezelex-worker-theme";
+ let theme="light";try{theme=localStorage.getItem(key)||"light"}catch(e){}
+ const loggedIn=()=>!!(portal&&!portal.classList.contains("hidden"));
+ const paint=()=>{
+   if(loggedIn())root.dataset.ezTheme=theme;else root.dataset.ezTheme="light";
+   if(button){button.setAttribute("aria-pressed",String(theme==="dark"));const label=button.querySelector(".ez-theme-label"),state=button.querySelector(".ez-theme-state"),icon=button.querySelector(".ez-theme-icon");if(label)label.textContent=theme==="dark"?"Switch to light mode":"Enable dark mode";if(state)state.textContent=theme==="dark"?"DARK":"LIGHT";if(icon)icon.textContent=theme==="dark"?"☼":"◐";}
+ };
+ if(button)button.addEventListener("click",()=>{theme=theme==="dark"?"light":"dark";try{localStorage.setItem(key,theme)}catch(e){}paint();});
+ paint();if(portal)new MutationObserver(paint).observe(portal,{attributes:true,attributeFilter:["class"]});
+ document.addEventListener("visibilitychange",paint);
+})();
 </script>
-
 </body>
 </html>
