@@ -3,29 +3,155 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="Choose Worker or Driver login for EZELEX Enterprise.">
-<title>Employee Portal | Ezelex Enterprise</title>
+<meta name="description" content="Secure employee access for Ezelex Enterprise workers and drivers.">
+<meta name="theme-color" content="#10243a">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Employee Access | Ezelex Enterprise</title>
 <style>
-:root{--ink:#101828;--muted:#667085;--blue:#1d4ed8;--line:#e4e7ec;--bg:#f4f7fc;--white:#fff}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:var(--ink);background:radial-gradient(circle at 10% 0%,#dbeafe 0,transparent 35%),linear-gradient(135deg,#f8fafc,#edf2ff);display:flex;flex-direction:column}
-header{background:rgba(255,255,255,.92);border-bottom:1px solid var(--line);padding:18px 5%;display:flex;align-items:center;justify-content:space-between;gap:16px}.brand{font-size:23px;font-weight:900;letter-spacing:3px}.home{color:var(--blue);text-decoration:none;font-weight:750}
-main{width:min(980px,92%);margin:auto;padding:58px 0 72px}.eyebrow{text-align:center;color:var(--blue);font-size:12px;font-weight:900;letter-spacing:2px;text-transform:uppercase}h1{text-align:center;font-size:clamp(32px,5vw,48px);letter-spacing:-1.5px;line-height:1.1;margin:12px 0} .intro{text-align:center;color:var(--muted);font-size:17px;max-width:620px;margin:0 auto 36px}
-.options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}.option{background:var(--white);border:1px solid var(--line);border-radius:22px;padding:32px;box-shadow:0 18px 45px rgba(16,24,40,.08);display:flex;flex-direction:column;align-items:flex-start;min-height:300px}.icon{width:62px;height:62px;border-radius:16px;display:grid;place-items:center;background:#eaf1ff;font-size:31px;margin-bottom:20px}.driver .icon{background:#e6f7ef}h2{font-size:25px;margin:0 0 10px}.option p{color:var(--muted);margin:0 0 22px;line-height:1.6}.features{font-size:14px;color:#475467;margin:0 0 26px;padding-left:19px}.features li{margin:5px 0}.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;background:var(--blue);color:white;border-radius:10px;padding:13px 18px;font-weight:800;margin-top:auto;width:100%;min-height:48px}.driver .btn{background:#087443}.btn:hover{filter:brightness(.94)}.note{text-align:center;color:var(--muted);font-size:13px;margin:26px 0 0}footer{text-align:center;padding:20px;color:var(--muted);font-size:13px}
-@media(max-width:650px){header{padding:15px 4%}.brand{font-size:19px}.options{grid-template-columns:1fr}.option{min-height:auto;padding:25px}.intro{font-size:16px}.btn{margin-top:6px}}
+:root{
+ --navy:#10243a;--navy2:#183b57;--ink:#172b3d;--muted:#68798a;
+ --line:#e1e8ee;--paper:#f3f6f8;--white:#fff;--blue:#1769aa;
+ --teal:#087b70;--shadow:0 22px 60px rgba(16,36,58,.10)
+}
+*{box-sizing:border-box}
+html{min-height:100%;scroll-behavior:smooth}
+body{
+ margin:0;min-height:100vh;display:flex;flex-direction:column;
+ font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;color:var(--ink);
+ background:radial-gradient(ellipse at 12% 8%,rgba(25,105,170,.10),transparent 34%),
+ radial-gradient(ellipse at 88% 84%,rgba(8,123,112,.08),transparent 32%),
+ linear-gradient(145deg,#f8fafb 0%,#eef3f6 55%,#f7f9fa 100%)
+}
+a{color:inherit}
+.topbar{
+ min-height:72px;padding:0 clamp(18px,5vw,68px);display:flex;align-items:center;
+ justify-content:space-between;gap:18px;background:rgba(255,255,255,.9);
+ border-bottom:1px solid rgba(215,225,233,.9);backdrop-filter:blur(16px)
+}
+.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
+.brand-mark{
+ width:38px;height:38px;border-radius:11px;display:grid;place-items:center;
+ color:#fff;font-size:14px;font-weight:900;letter-spacing:.5px;
+ background:linear-gradient(145deg,#163b5b,#087d78);
+ box-shadow:0 6px 16px rgba(16,65,91,.18)
+}
+.brand-copy{display:grid;gap:2px}
+.brand-name{font-size:15px;font-weight:850;letter-spacing:1.45px;color:var(--navy)}
+.brand-sub{font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:#81909d;font-weight:700}
+.back-link{
+ display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:#52677a;
+ font-size:13px;font-weight:700;padding:10px 13px;border-radius:10px
+}
+.back-link:hover{background:#edf3f7;color:var(--navy)}
+main{width:min(980px,calc(100% - 36px));margin:auto;padding:clamp(36px,7vh,76px) 0 48px}
+.intro{text-align:center;max-width:650px;margin:0 auto 34px}
+.kicker{
+ display:inline-flex;align-items:center;gap:8px;color:#176b79;font-size:10px;
+ font-weight:850;letter-spacing:2px;text-transform:uppercase;padding:8px 12px;
+ border:1px solid #d7e8e8;background:rgba(255,255,255,.72);border-radius:999px
+}
+.kicker:before{content:"";width:6px;height:6px;border-radius:50%;background:#0b8b7c}
+h1{font-size:clamp(29px,4.5vw,43px);line-height:1.1;letter-spacing:-1.6px;color:var(--navy);margin:17px 0 10px;font-weight:820}
+.lead{font-size:14px;line-height:1.65;color:var(--muted);margin:0 auto;max-width:500px}
+.access-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.access-card{
+ position:relative;overflow:hidden;display:flex;flex-direction:column;min-height:265px;
+ padding:25px;border-radius:19px;background:rgba(255,255,255,.94);
+ border:1px solid rgba(219,228,235,.95);box-shadow:var(--shadow);
+ transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease
+}
+.access-card:before{content:"";position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(90deg,#1a6eb0,#4b9ac3)}
+.access-card.driver:before{background:linear-gradient(90deg,#087b68,#43a98c)}
+.access-card:hover{transform:translateY(-3px);box-shadow:0 28px 65px rgba(16,36,58,.14);border-color:#c8d8e2}
+.card-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:19px}
+.role-icon{width:48px;height:48px;display:grid;place-items:center;border-radius:14px;color:#1769aa;background:#eaf3fa;border:1px solid #dceaf4}
+.driver .role-icon{color:#087b68;background:#e8f5f0;border-color:#d6ebe2}
+.role-icon svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.role-tag{font-size:10px;text-transform:uppercase;letter-spacing:1.2px;font-weight:800;color:#82909d}
+h2{font-size:21px;letter-spacing:-.45px;color:var(--navy);margin:0 0 7px}
+.card-desc{font-size:13px;line-height:1.55;color:var(--muted);margin:0 0 17px;max-width:340px}
+.feature-line{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 22px}
+.feature{font-size:11px;line-height:1.3;color:#536779;background:#f3f6f8;border:1px solid #e7edf1;padding:6px 9px;border-radius:7px;font-weight:650}
+.action{
+ display:flex;align-items:center;justify-content:center;gap:10px;min-height:46px;
+ margin-top:auto;padding:12px 16px;border-radius:10px;text-decoration:none;color:#fff;
+ background:linear-gradient(105deg,#1769aa,#155b91);font-size:13px;font-weight:800;
+ letter-spacing:.1px;box-shadow:0 7px 16px rgba(23,105,170,.16);
+ transition:filter .18s ease,transform .18s ease
+}
+.driver .action{background:linear-gradient(105deg,#087b68,#086b58);box-shadow:0 7px 16px rgba(8,123,104,.15)}
+.action:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.action svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.security-note{
+ display:flex;align-items:center;justify-content:center;gap:9px;max-width:620px;
+ margin:23px auto 0;padding:12px 15px;border:1px solid #e0e8ed;
+ background:rgba(255,255,255,.62);border-radius:11px;color:#687b8b;
+ font-size:11px;line-height:1.5;text-align:center
+}
+.security-note svg{width:16px;height:16px;flex:0 0 auto;stroke:#16806e;fill:none;stroke-width:1.8}
+footer{padding:17px 20px;text-align:center;color:#8996a1;font-size:11px;border-top:1px solid rgba(219,228,235,.8)}
+:focus-visible{outline:3px solid rgba(23,105,170,.42);outline-offset:3px}
+@media(max-width:680px){
+ .topbar{min-height:62px;padding:0 16px}.brand-mark{width:34px;height:34px}
+ main{width:min(100% - 28px,460px);padding:32px 0 30px}
+ .intro{margin-bottom:23px}h1{font-size:30px;letter-spacing:-1.1px;margin-top:14px}
+ .lead{font-size:13px;max-width:330px}
+ .access-grid{grid-template-columns:1fr;gap:13px}
+ .access-card{min-height:0;padding:19px;border-radius:16px}
+ .card-top{margin-bottom:13px}.role-icon{width:42px;height:42px;border-radius:12px}
+ h2{font-size:19px}.card-desc{font-size:12px;margin-bottom:13px}
+ .feature-line{gap:6px;margin-bottom:16px}.feature{font-size:10px;padding:5px 8px}
+ .action{min-height:44px;font-size:12px}
+ .security-note{font-size:10px;margin-top:15px;padding:10px 11px}
+}
+@media(max-width:360px){
+ .back-link{font-size:11px;padding:8px}.brand-name{font-size:13px}.brand-sub{font-size:9px}
+ main{width:calc(100% - 22px)}.access-card{padding:16px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
 </style>
 </head>
 <body>
-<header><div class="brand">EZELEX</div><a class="home" href="index.html">← Back to website</a></header>
+<header class="topbar">
+ <a class="brand" href="index.html" aria-label="Ezelex Enterprise home">
+  <span class="brand-mark" aria-hidden="true">E</span>
+  <span class="brand-copy"><span class="brand-name">EZELEX</span><span class="brand-sub">Enterprise</span></span>
+ </a>
+ <a class="back-link" href="index.html">
+  <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  Back to website
+ </a>
+</header>
 <main>
-<div class="eyebrow">Ezelex Enterprise · Employee access</div>
-<h1>Welcome to the Employee Portal</h1>
-<p class="intro">Choose the type of account you have. Your login will open the correct portal for your role.</p>
-<div class="options">
-<section class="option worker"><div class="icon" aria-hidden="true">👷</div><h2>Worker Login</h2><p>For EZELEX workers who record egg sales and manage stock.</p><ul class="features"><li>Record and review sales</li><li>Live stock and edit history</li><li>On-credit records</li></ul><a class="btn" href="EZELEX_WORKER_PORTAL.html">Continue to Worker Login</a></section>
-<section class="option driver"><div class="icon" aria-hidden="true">🛺</div><h2>Driver Login</h2><p>For EZELEX drivers who access driver information and tricycle contract details.</p><ul class="features"><li>Driver dashboard</li><li>Profile and photo setup</li><li>Tricycle contract information</li></ul><a class="btn" href="EZELEX_DRIVER_PORTAL.html">Continue to Driver Login</a></section>
-</div>
-<p class="note">Use the account and email address provided to you by EZELEX. Selecting an option does not change your account role.</p>
+ <section class="intro" aria-labelledby="page-title">
+  <div class="kicker">Employee access</div>
+  <h1 id="page-title">Welcome to EZELEX</h1>
+  <p class="lead">Choose your work area to continue to the correct sign-in page.</p>
+ </section>
+ <section class="access-grid" aria-label="Choose your employee portal">
+  <article class="access-card worker">
+   <div class="card-top">
+    <span class="role-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20v-2a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v2M9.5 10.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM16 4.5h4M18 2.5v4M17 13h3a2 2 0 0 1 2 2v5h-4"/></svg></span>
+    <span class="role-tag">Operations</span>
+   </div>
+   <h2>Worker Portal</h2>
+   <p class="card-desc">Manage daily sales, stock records and customer credit in one place.</p>
+   <div class="feature-line" aria-label="Worker portal features"><span class="feature">Sales &amp; records</span><span class="feature">Live stock</span><span class="feature">Credit records</span></div>
+   <a class="action" href="EZELEX_WORKER_PORTAL.html">Continue to Worker Login<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+  </article>
+  <article class="access-card driver">
+   <div class="card-top">
+    <span class="role-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 15h18l-1.5-6h-15L3 15ZM5 15v3h2m10 0h2v-3M7 9l1-4h8l1 4M7.5 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM16.5 18.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"/></svg></span>
+    <span class="role-tag">Transport</span>
+   </div>
+   <h2>Driver Portal</h2>
+   <p class="card-desc">Access your driver dashboard, weekly reports and tricycle contract details.</p>
+   <div class="feature-line" aria-label="Driver portal features"><span class="feature">Driver dashboard</span><span class="feature">Weekly reports</span><span class="feature">Contract details</span></div>
+   <a class="action" href="EZELEX_DRIVER_PORTAL.html">Continue to Driver Login<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+  </article>
+ </section>
+ <div class="security-note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>Use only the EZELEX account assigned to you. Your role and permissions are checked when you sign in.</div>
 </main>
-<footer>© 2026 Ezelex Enterprise</footer>
+<footer>© 2026 Ezelex Enterprise · Employee access</footer>
 </body>
 </html>
