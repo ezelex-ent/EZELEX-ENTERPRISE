@@ -1216,6 +1216,13 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
 </style>
 
 
+<style id="ezelex-session-billboard-rotation">
+.ez-session-billboard{min-width:0}
+.ez-session-copy{display:block;flex:1;min-width:0}
+.ez-session-welcome,.ez-session-meta,.ez-session-clock{display:none!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;font-size:10px;line-height:1.25;font-weight:800;letter-spacing:.025em;padding:0;border:0}
+.ez-session-welcome.is-current,.ez-session-meta.is-current,.ez-session-clock.is-current{display:block!important}
+@media(max-width:390px){.ez-session-billboard{max-width:150px;min-width:105px}.ez-session-welcome,.ez-session-meta,.ez-session-clock{font-size:8px}}
+</style>
 </head>
 <body>
 
@@ -1277,10 +1284,6 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
     <div id="resetMsg"></div>
   </div>
 </section>
-
-<div class="ez-login-footer-center" aria-hidden="true">EZELEX ENTERPRISE&nbsp; • &nbsp;SECURE EMPLOYEE ACCESS</div>
-<div class="ez-login-footer-left" aria-hidden="true">EZELEX / TRANSPORT</div>
-
 
 <section id="passwordRecovery" class="login hidden">
   <h2>Set New Password</h2>
@@ -3751,10 +3754,10 @@ body:has(#loginSection:not(.hidden)) {
 </script>
 <script>
 
-// Compact live session billboard: shows only after a valid employee profile is loaded.
+// Compact rotating session billboard: one message at a time, every six seconds.
 (function(){
  const key='ezelex_session_started_'+(document.title.toLowerCase().includes('driver')?'driver':'worker');
- let timer=null;
+ let timer=null,slideTimer=null;
  function safeName(value){return String(value||'').trim().replace(/\s+/g,' ').slice(0,38);}
  window.ezStartSessionBillboard=function(displayName,user){
   const box=document.getElementById('ezSessionBillboard');
@@ -3771,27 +3774,35 @@ body:has(#loginSection:not(.hidden)) {
   const clock=document.getElementById('ezSessionClock');
   const now=new Date(),hour=now.getHours();
   const greeting=hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';
-  if(welcome)welcome.textContent=greeting+', '+(safeName(displayName)||'Welcome');
-  function update(){
-   const current=new Date();
-   if(clock)clock.textContent=current.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-   if(meta)meta.textContent='Ezelex Enterprise · In '+(Number.isNaN(startDate.getTime())?'—':startDate.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
+  const welcomeText=greeting+', '+(safeName(displayName)||'Welcome');
+  const loginText='Ezelex Enterprise · Signed in '+(Number.isNaN(startDate.getTime())?'—':startDate.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
+  function showSlide(index){
+   [welcome,meta,clock].forEach((el,i)=>{
+    if(!el)return;
+    el.classList.toggle('is-current',i===index);
+    el.setAttribute('aria-hidden',i===index?'false':'true');
+   });
+   if(welcome)welcome.textContent=welcomeText;
+   if(meta)meta.textContent=loginText;
+   if(clock)clock.textContent='Local time · '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
   }
-  update();
+  let index=0;
+  showSlide(index);
   box.classList.add('is-visible');
+  if(slideTimer)clearInterval(slideTimer);
+  slideTimer=setInterval(()=>{index=(index+1)%3;showSlide(index);},6000);
   if(timer)clearInterval(timer);
-  timer=setInterval(update,15000);
+  timer=setInterval(()=>{if(index===2)showSlide(2);},1000);
  };
  window.ezClearSessionBillboard=function(){
   const box=document.getElementById('ezSessionBillboard');
   if(box)box.classList.remove('is-visible');
   if(timer)clearInterval(timer);timer=null;
+  if(slideTimer)clearInterval(slideTimer);slideTimer=null;
   try{sessionStorage.removeItem(key);}catch(e){}
  };
- window.addEventListener('pagehide',()=>{if(timer)clearInterval(timer);});
-})();
-
-</script>
+ window.addEventListener('pagehide',()=>{if(timer)clearInterval(timer);if(slideTimer)clearInterval(slideTimer);});
+})();</script>
 
 <script id="ezelex-login-remember-email">
 (function(){
