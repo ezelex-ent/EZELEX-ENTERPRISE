@@ -3671,7 +3671,18 @@ window.addEventListener("load",()=>start(),{once:true});
 (()=>{
  const $f=id=>document.getElementById(id), fmt=n=>'GH₵'+Number(n||0).toLocaleString('en-GH',{minimumFractionDigits:2,maximumFractionDigits:2});
  let financeWeeks=[],financeExpenses=[],financeCashRow=null,financeWeekId=null,centralFinancialSummary=null;
- const reinvestmentSpendRows=rows=>(rows||[]).filter(r=>r.stock_type==='reinvestment'||(r.stock_type!=='carry_forward'&&String(r.notes||'').toLowerCase().includes('additional purchase quantity added while editing an existing stock item')));
+ // One funding-source rule for every Worker Portal cash view. Explicit funding_source
+ // always wins: external purchases never reduce either balance, even if a legacy
+ // RPC labels their stock_type as 'reinvestment'. Older rows without funding_source
+ // retain the historical stock_type/notes fallback for backward compatibility.
+ const isReinvestmentFundedPurchase=r=>{
+   if(!r||r.stock_type==='carry_forward')return false;
+   const source=String(r.funding_source||'').trim().toLowerCase();
+   if(source==='reinvestment')return true;
+   if(source==='external')return false;
+   return r.stock_type==='reinvestment'||String(r.notes||'').toLowerCase().includes('additional purchase quantity added while editing an existing stock item');
+ };
+ const reinvestmentSpendRows=rows=>(rows||[]).filter(isReinvestmentFundedPurchase);
  function calculateReinvestmentCash(rows){const active=(rows||[]).filter(r=>!r.deleted_at);const recovered=active.reduce((n,r)=>n+Math.max(0,Number(r.sold_cost??(Number(r.sold_quantity||0)*Number(r.cost_per_unit||0)))),0);const spent=reinvestmentSpendRows(active).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);return {recovered,spent,adminNet:adminCashMovementNet,balance:recovered-spent-adminCashMovementNet};}
  // The main portal script also needs this calculation. Export it explicitly;
  // a function declared inside this IIFE is otherwise private to this script.
@@ -3846,7 +3857,7 @@ async function loadCapitalOverview(){
       // paid credit collections only. Unpaid credit remains a separate receivable.
       return n+Math.max(0,Number(r.sold_cost||0));
     },0);
-    const reinvested=allRows.filter(r=>r.stock_type==="reinvestment"||(r.stock_type!=="carry_forward"&&String(r.notes||"").toLowerCase().includes("additional purchase quantity added while editing an existing stock item"))).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);
+    const reinvested=reinvestmentSpendRows(allRows).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);
     const cashInHand=grossRecovered-reinvested-adminCashMovementNet;
     const accounted=remainingValue+cashInHand+creditValue+damageLossValue;
     const difference=accounted-original;
