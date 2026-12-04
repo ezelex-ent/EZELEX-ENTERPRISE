@@ -1379,7 +1379,6 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
         <div><label>Stock Date (you can backdate stock)</label><input id="stockDate" type="date" required></div>
         <div><label>Product / Stock Item</label><input id="stockProduct" type="text" placeholder="e.g. Eggs - 30 crate" required></div>
         <div><label>Total Quantity Bought</label><input id="stockTotal" type="number" min="0" step="1" placeholder="100" required></div>
-        <div><label>Purchase Funding Source</label><select id="stockFundingSource" required><option value="reinvestment">Reinvestment Cash</option><option value="external">External Funds</option></select><small class="stockNote">Reinvestment Cash is deducted from both Cash in Hand and Reinvestment Cash. External Funds do not reduce either balance.</small></div>
         <div id="capitalAmountEditField"><label>Starting Capital (GHS)</label><input id="capitalAmount" type="number" min="0" step="0.01" placeholder="5000" required></div>
         <div><label>Purchase Cost per Unit (GHS)</label><input id="costPerUnit" type="number" min="0" step="0.01" placeholder="50" required></div>
         <div><label>Selling Price Per Unit (GHS)</label><input id="sellPrice" type="number" min="0" step="0.01" placeholder="50" required></div>
@@ -1633,6 +1632,9 @@ let stockWeekRows=[];
 let selectedStockWeekId="";
 let activeWeekCorrection=null;
 let stockWeekCorrections=[];
+// Net Admin cash movements from the same central financial ledger: collections minus returns.
+let adminCashMovementNet=0;
+let adminCashMovementRows=[];
 
 const $=id=>document.getElementById(id);
 let toastTimer=null;
@@ -2131,6 +2133,23 @@ async function loadStock(){
   const {data,error}=await selectWorkerRows("worker_stock_batches","*",{column:"stock_date",ascending:false});
   if(error){$("stockBody").innerHTML='<tr><td colspan="11">Stock records could not be loaded.</td></tr>';msg("stockLiveMsg","Could not load live stock: "+error.message,"error");return;}
   const allRows=data||[]; liveStockRows=allRows;
+  // Admin cash collection/return entries are part of this same recovered-cost balance.
+  // They never touch sales profit, stock quantities, credit or operating expenses.
+  const adminMovements=await db.from("ezelex_worker_financial_ledger")
+    .select("id,event_type,cash_amount,reverses_event_id,event_date,created_at,description")
+    .eq("worker_id",currentUser.id)
+    .in("event_type",["admin_cash_collection","admin_cash_return"]);
+  if(adminMovements.error){
+    msg("stockLiveMsg","Central Admin cash movements could not be loaded. Financial balances have not been refreshed: "+adminMovements.error.message,"error");
+    return;
+  }
+  adminCashMovementRows=adminMovements.data||[];
+  const reversedAdminEvents=new Set(adminCashMovementRows.map(x=>String(x.reverses_event_id||"")).filter(Boolean));
+  const activeAdminEvents=adminCashMovementRows.filter(x=>!reversedAdminEvents.has(String(x.id)));
+  const collected=activeAdminEvents.filter(x=>x.event_type==="admin_cash_collection").reduce((n,x)=>n+Number(x.cash_amount||0),0);
+  const returned=activeAdminEvents.filter(x=>x.event_type==="admin_cash_return").reduce((n,x)=>n+Number(x.cash_amount||0),0);
+  adminCashMovementNet=collected-returned;
+
   // Read the complete purchase history separately from active stock. The active
   // stock query intentionally excludes archived rows, but all-time purchases must
   // continue to include them so archiving a record never erases purchase history.
@@ -2735,7 +2754,7 @@ $("openStockCreditBtn")?.addEventListener("click",()=>{
 function startStockEdit(r){
   editingStockGroupRows=null; editingStockId=r.id||""; editingStockOriginal={...r}; $("editingStockId").value=editingStockId; $("deleteStockBtn").style.display="inline-block";
   $("stockDate").value=dateOnly(r.stock_date)||today(); $("stockProduct").value=r.product_service||"";
-  $("stockTotal").value=Number(r.total_quantity||0); $("stockFundingSource").value=(r.funding_source==="external"?"external":"reinvestment"); $("capitalAmount").value=Number(r.capital_amount ?? r.purchase_total ?? 0); $("costPerUnit").value=Number(r.cost_per_unit ?? (Number(r.total_quantity||0)>0?Number(r.purchase_total||0)/Number(r.total_quantity||0):0));
+  $("stockTotal").value=Number(r.total_quantity||0); $("capitalAmount").value=Number(r.capital_amount ?? r.purchase_total ?? 0); $("costPerUnit").value=Number(r.cost_per_unit ?? (Number(r.total_quantity||0)>0?Number(r.purchase_total||0)/Number(r.total_quantity||0):0));
   $("sellPrice").value=Number(r.selling_price_per_unit||0); $("stockSold").value=stockCorrectionMode?Number(r.sold_quantity||0):0; $("stockDamage").value=Number(r.damage_quantity||0); $("stockNotes").value=r.notes||"";
   $("capitalAmountEditField")?.classList.add("hidden");
   const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent=stockCorrectionMode?"Sold Quantity (correct total)":"Sold Quantity to Add";
@@ -2862,8 +2881,7 @@ $("saveStockBtn").onclick=async()=>{
       const baseSoldRevenue=Math.max(0,baseSold-paidCredit.qty)*basePrice+paidCredit.amount;
       const baseProfit=baseSoldRevenue-baseSold*beforeUnit-baseDamage*beforeUnit-baseLoss*beforeUnit;
       const originalPatch={...record,total_quantity:baseTotal,capital_amount:Number(editingStockOriginal?.capital_amount||0),cost_per_unit:beforeUnit,purchase_total:Number(editingStockOriginal?.purchase_total??(baseTotal*beforeUnit)),sold_quantity:baseSold,damage_quantity:baseDamage,loss_quantity:baseLoss,sales_revenue:baseSoldRevenue,sold_cost:baseSold*beforeUnit,damage_value:baseDamage*beforeUnit,loss_value:baseLoss*beforeUnit,remaining_quantity:baseRemaining,remaining_value:baseRemaining*beforeUnit,profit_loss:baseProfit,week_id:editingStockOriginal.week_id,stock_date:editingStockOriginal.stock_date};
-      const selectedFundingSource=$("stockFundingSource").value;
-      const addBatch={worker_id:currentUser.id,week_id:purchaseWeek.id,stock_type:"reinvestment",funding_source:selectedFundingSource,stock_date:activeWeekCorrection?$("stockDate").value:today(),product_service:record.product_service,total_quantity:addedPurchaseQty,capital_amount:addedPurchaseQty*unitCost,cash_in_hand:0,purchase_total:addedPurchaseQty*unitCost,cost_per_unit:unitCost,selling_price_per_unit:price,sold_quantity:0,damage_quantity:0,loss_quantity:0,sales_revenue:0,sold_cost:0,damage_value:0,loss_value:0,remaining_quantity:addedPurchaseQty,remaining_value:addedPurchaseQty*unitCost,profit_loss:0,credit_quantity:0,credit_outstanding:0,credit_sales_normalized:true,notes:"Additional purchase quantity added while editing an existing stock item. Original batch preserved."};
+      const addBatch={worker_id:currentUser.id,week_id:purchaseWeek.id,stock_type:"reinvestment",stock_date:activeWeekCorrection?$("stockDate").value:today(),product_service:record.product_service,total_quantity:addedPurchaseQty,capital_amount:addedPurchaseQty*unitCost,cash_in_hand:0,purchase_total:addedPurchaseQty*unitCost,cost_per_unit:unitCost,selling_price_per_unit:price,sold_quantity:0,damage_quantity:0,loss_quantity:0,sales_revenue:0,sold_cost:0,damage_value:0,loss_value:0,remaining_quantity:addedPurchaseQty,remaining_value:addedPurchaseQty*unitCost,profit_loss:0,credit_quantity:0,credit_outstanding:0,credit_sales_normalized:true,notes:"Additional purchase quantity added while editing an existing stock item. Original batch preserved."};
       const saved=await db.rpc("ezelex_update_stock_batch_with_purchase",{p_stock_batch_id:editingStockId,p_record:originalPatch,p_additional_purchase:addBatch,p_idempotency_key:crypto.randomUUID()});
       if(saved.error){msg("stockMsg","Stock edit and additional purchase were not saved: "+saved.error.message,"error");return;}
       msg("stockMsg",addedPurchaseQty+" additional crates saved as a new purchase this week. Original purchase history and audit trail preserved.","success");
@@ -2881,8 +2899,8 @@ $("saveStockBtn").onclick=async()=>{
     result={data:[{id:editingStockId}],error:null};
   }else{
     const intakeKey=crypto.randomUUID();
-    const created=await db.rpc("ezelex_create_stock_intake_with_funding",{
-      p_idempotency_key:intakeKey,p_week_id:record.week_id,p_stock_date:record.stock_date, p_funding_source:$("stockFundingSource").value,
+    const created=await db.rpc("ezelex_create_stock_intake",{
+      p_idempotency_key:intakeKey,p_week_id:record.week_id,p_stock_date:record.stock_date,
       p_product_service:record.product_service,p_total_quantity:record.total_quantity,
       p_cost_per_unit:record.cost_per_unit,p_selling_price_per_unit:record.selling_price_per_unit,
       p_sold_quantity:record.sold_quantity,p_damage_quantity:record.damage_quantity,
@@ -3643,11 +3661,11 @@ window.addEventListener("load",()=>start(),{once:true});
  const $f=id=>document.getElementById(id), fmt=n=>'GH₵'+Number(n||0).toLocaleString('en-GH',{minimumFractionDigits:2,maximumFractionDigits:2});
  let financeWeeks=[],financeExpenses=[],financeCashRow=null,financeWeekId=null,centralFinancialSummary=null;
  const reinvestmentSpendRows=rows=>(rows||[]).filter(r=>r.stock_type==='reinvestment'||(r.stock_type!=='carry_forward'&&String(r.notes||'').toLowerCase().includes('additional purchase quantity added while editing an existing stock item')));
- function calculateReinvestmentCash(rows){const active=(rows||[]).filter(r=>!r.deleted_at);const recovered=active.reduce((n,r)=>n+Math.max(0,Number(r.sold_cost??(Number(r.sold_quantity||0)*Number(r.cost_per_unit||0)))),0);const spent=reinvestmentSpendRows(active).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);return {recovered,spent,balance:recovered-spent};}
+ function calculateReinvestmentCash(rows){const active=(rows||[]).filter(r=>!r.deleted_at);const recovered=active.reduce((n,r)=>n+Math.max(0,Number(r.sold_cost??(Number(r.sold_quantity||0)*Number(r.cost_per_unit||0)))),0);const spent=reinvestmentSpendRows(active).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);return {recovered,spent,adminCollected:adminCashMovementNet,balance:recovered-spent-adminCashMovementNet};}
  // The main portal script also needs this calculation. Export it explicitly;
  // a function declared inside this IIFE is otherwise private to this script.
  window.calculateReinvestmentCash=calculateReinvestmentCash;
- function paintReinvestmentCash(result){const amount=$f('financeCashAvailable'),status=$f('reinvestCashStatus'),card=$f('reinvestCashCard');if(amount){amount.textContent=fmt(result.balance);amount.style.color=result.balance<0?'#b42318':'#14532d';}if(card)card.classList.toggle('loss',result.balance<0);if(status){status.textContent=result.balance<0?'OVERSPENT: '+fmt(Math.abs(result.balance))+' must be recovered before another purchase.':'Recovered purchase cost: '+fmt(result.recovered)+' · Reinvested: '+fmt(result.spent);status.style.color=result.balance<0?'#b42318':'#52647a';}}
+ function paintReinvestmentCash(result){const amount=$f('financeCashAvailable'),status=$f('reinvestCashStatus'),card=$f('reinvestCashCard');if(amount){amount.textContent=fmt(result.balance);amount.style.color=result.balance<0?'#b42318':'#14532d';}if(card)card.classList.toggle('loss',result.balance<0);if(status){status.textContent=result.balance<0?'NEGATIVE CASH POSITION: '+fmt(Math.abs(result.balance))+' after Admin cash movements.':'Recovered purchase cost: '+fmt(result.recovered)+' · Reinvested: '+fmt(result.spent)+' · Admin net collection: '+fmt(result.adminCollected);status.style.color=result.balance<0?'#b42318':'#52647a';}}
  const finMsg=(t,err=false)=>{const el=$f('financeMsg');if(el)el.innerHTML=t?`<div class="msg ${err?'error':'success'}">${String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>`:''};
  const weekStart=d=>{let x=new Date(String(d||new Date().toISOString().slice(0,10)).slice(0,10)+'T12:00:00');x.setDate(x.getDate()-(x.getDay()+6)%7);return x.toISOString().slice(0,10)};
  const getWeek=()=>currentStockWeek?.id||null;
@@ -3669,7 +3687,7 @@ window.addEventListener("load",()=>start(),{once:true});
   const active=(liveStockRows||[]).filter(r=>!r.deleted_at);
   const recovered=active.reduce((n,r)=>n+Math.max(0,Number(r.sold_cost??(Number(r.sold_quantity||0)*Number(r.cost_per_unit||0)))),0);
   const spent=reinvestmentSpendRows(active).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);
-  const cash=recovered-spent;
+  const cash=recovered-spent-adminCashMovementNet;
   window.ezelexReinvestmentCashBalance=cash;window.ezelexCurrentCashBalance=cash;
   const weekRows=active.filter(r=>r.week_id?String(r.week_id)===String(financeWeekId):mondayDateISO(r.stock_date||r.created_at||today())===mondayDateISO(currentStockWeek?.week_start||today()));
   const purchases=weekRows.filter(r=>r.stock_type!=='carry_forward').reduce((n,r)=>n+Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0))),0);
@@ -3818,7 +3836,7 @@ async function loadCapitalOverview(){
       return n+Math.max(0,Number(r.sold_cost||0));
     },0);
     const reinvested=allRows.filter(r=>r.stock_type==="reinvestment"||(r.stock_type!=="carry_forward"&&String(r.notes||"").toLowerCase().includes("additional purchase quantity added while editing an existing stock item"))).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);
-    const cashInHand=grossRecovered-reinvested;
+    const cashInHand=grossRecovered-reinvested-adminCashMovementNet;
     const accounted=remainingValue+cashInHand+creditValue+damageLossValue;
     const difference=accounted-original;
     set("coOriginal",money(original));
