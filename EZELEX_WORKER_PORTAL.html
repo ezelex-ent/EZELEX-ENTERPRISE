@@ -3687,6 +3687,8 @@ window.addEventListener("load",()=>start(),{once:true});
  // The main portal script also needs this calculation. Export it explicitly;
  // a function declared inside this IIFE is otherwise private to this script.
  window.calculateReinvestmentCash=calculateReinvestmentCash;
+ // Share the exact same funding-source filter with the separate Capital Overview script.
+ window.reinvestmentSpendRows=reinvestmentSpendRows;
  function paintReinvestmentCash(result){const amount=$f('financeCashAvailable'),status=$f('reinvestCashStatus'),card=$f('reinvestCashCard');if(amount){amount.textContent=fmt(result.balance);amount.style.color=result.balance<0?'#b42318':'#14532d';}if(card)card.classList.toggle('loss',result.balance<0);if(status){status.textContent=result.balance<0?'OVERSPENT: '+fmt(Math.abs(result.balance))+' must be recovered before another purchase.':'Recovered purchase cost: '+fmt(result.recovered)+' · Reinvested: '+fmt(result.spent)+' · Admin net collection: '+fmt(result.adminNet);status.style.color=result.balance<0?'#b42318':'#52647a';}}
  const finMsg=(t,err=false)=>{const el=$f('financeMsg');if(el)el.innerHTML=t?`<div class="msg ${err?'error':'success'}">${String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>`:'';if(t&&typeof showSuccessToast==='function')showSuccessToast(String(t),err?'error':'success')};
  const weekStart=d=>{let x=new Date(String(d||new Date().toISOString().slice(0,10)).slice(0,10)+'T12:00:00');x.setDate(x.getDate()-(x.getDay()+6)%7);return x.toISOString().slice(0,10)};
@@ -3857,7 +3859,7 @@ async function loadCapitalOverview(){
       // paid credit collections only. Unpaid credit remains a separate receivable.
       return n+Math.max(0,Number(r.sold_cost||0));
     },0);
-    const reinvested=reinvestmentSpendRows(allRows).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);
+    const reinvested=window.reinvestmentSpendRows(allRows).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);
     const cashInHand=grossRecovered-reinvested-adminCashMovementNet;
     const accounted=remainingValue+cashInHand+creditValue+damageLossValue;
     const difference=accounted-original;
