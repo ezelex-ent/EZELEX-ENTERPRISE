@@ -1652,6 +1652,17 @@ function msg(id,text,type=""){
   const target=$(id); if(target)target.innerHTML=text?`<div class="msg ${type}">${text}</div>`:"";
   if(text)showSuccessToast(text,type==="error"?"error":type==="success"?"success":"info");
 }
+// Route native alerts and uncaught action failures through the same on-screen notification.
+const nativeAlert=window.alert.bind(window);
+window.alert=(message)=>showSuccessToast(String(message??"Action completed"),/could not|failed|error|unable|invalid|denied/i.test(String(message??""))?"error":"info");
+window.addEventListener("unhandledrejection",event=>{
+  const reason=event.reason;
+  const detail=reason?.message||String(reason||"An unexpected error occurred.");
+  showSuccessToast("Action unsuccessful: "+detail,"error");
+});
+window.addEventListener("error",event=>{
+  if(event?.message)showSuccessToast("Something went wrong: "+event.message,"error");
+});
 function today(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");}
 function esc(v){return String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]));}
 function money(v){return "GH₵"+Number(v||0).toLocaleString("en-GH",{minimumFractionDigits:2,maximumFractionDigits:2});}
@@ -2838,8 +2849,6 @@ $("saveStockBtn").onclick=async()=>{
   if(!editingStockId&&backdatedWeekStart&&backdatedWeekStart<currentWeekStart){
     intakeWeek=await openHistoricalStockWeekForIntake(enteredStockDate);
     if(!intakeWeek)return;
-  }else if(!editingStockId&&activeWeekCorrection){
-    msg("stockMsg","Finish the currently open historical week before adding stock to the current or another week.","error");return;
   }
   if(!editingStockId&&(!intakeWeek||(!activeWeekCorrection&&intakeWeek.status!=="open"))){msg("stockMsg","The selected weekly stock book is not open for a new purchase.","error");return;}
   if(editingStockId&&editingStockOriginal?.week_id&&String(editingStockOriginal.week_id)!==String(currentStockWeek?.id||"")&&(!activeWeekCorrection||String(activeWeekCorrection.week_id)!==String(editingStockOriginal.week_id))){msg("stockMsg","Open the selected closed week for correction before saving its records.","error");return;}
@@ -2920,7 +2929,7 @@ $("saveStockBtn").onclick=async()=>{
   const savedStockDate=record.stock_date;
   msg("stockMsg",wasEditing?"Stock updated and date/time history recorded.":"Stock record saved successfully and sent to Ezelex admin.","success");
   editingStockGroupRows=null; editingStockId=""; editingStockOriginal=null; $("editingStockId").value=""; $("stockForm").reset(); $("capitalAmountEditField")?.classList.remove("hidden"); const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent="Sold Quantity"; $("stockDate").value=savedStockDate||today(); $("stockSold").value=0; $("stockDamage").value=0; $("saveStockBtn").textContent="Save Stock Record"; $("cancelEditStockBtn").style.display="none"; $("deleteStockBtn").style.display="none"; updateStockFormCreditSummary(""); calculateStock(); await Promise.all([loadStock(),loadStockHistory(),loadStockWeeks()]);
-  if(activeWeekCorrection)msg("weeklyStockMsg","Historical record saved. Continue correcting this week, then finish the one-time correction to reconcile and permanently lock it.","success");
+  if(activeWeekCorrection&&String(activeWeekCorrection.week_id)===String(record.week_id))msg("weeklyStockMsg","Historical record saved. Continue correcting this week, then finish the one-time correction to reconcile and permanently lock it.","success");
   }catch(error){
     console.error("Stock save/update failed:",error);
     msg("stockMsg","Stock could not be saved: "+esc(error?.message||String(error)),"error");
@@ -3668,7 +3677,7 @@ window.addEventListener("load",()=>start(),{once:true});
  // a function declared inside this IIFE is otherwise private to this script.
  window.calculateReinvestmentCash=calculateReinvestmentCash;
  function paintReinvestmentCash(result){const amount=$f('financeCashAvailable'),status=$f('reinvestCashStatus'),card=$f('reinvestCashCard');if(amount){amount.textContent=fmt(result.balance);amount.style.color=result.balance<0?'#b42318':'#14532d';}if(card)card.classList.toggle('loss',result.balance<0);if(status){status.textContent=result.balance<0?'OVERSPENT: '+fmt(Math.abs(result.balance))+' must be recovered before another purchase.':'Recovered purchase cost: '+fmt(result.recovered)+' · Reinvested: '+fmt(result.spent)+' · Admin net collection: '+fmt(result.adminNet);status.style.color=result.balance<0?'#b42318':'#52647a';}}
- const finMsg=(t,err=false)=>{const el=$f('financeMsg');if(el)el.innerHTML=t?`<div class="msg ${err?'error':'success'}">${String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>`:''};
+ const finMsg=(t,err=false)=>{const el=$f('financeMsg');if(el)el.innerHTML=t?`<div class="msg ${err?'error':'success'}">${String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>`:'';if(t&&typeof showSuccessToast==='function')showSuccessToast(String(t),err?'error':'success')};
  const weekStart=d=>{let x=new Date(String(d||new Date().toISOString().slice(0,10)).slice(0,10)+'T12:00:00');x.setDate(x.getDate()-(x.getDay()+6)%7);return x.toISOString().slice(0,10)};
  const getWeek=()=>currentStockWeek?.id||null;
  function openFinance(view){activateMainSection('stockManagementSection');document.querySelectorAll('[data-finance-pane]').forEach(p=>p.style.display=p.dataset.financePane===view?'block':'none');document.querySelectorAll('[data-finance-view]').forEach(b=>b.classList.toggle('active',b.dataset.financeView===view));closeWorkerMenu();loadFinance();}
