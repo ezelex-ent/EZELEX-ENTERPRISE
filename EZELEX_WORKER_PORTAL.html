@@ -1276,7 +1276,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
     <div class="stats">
       <div class="stat"><small>Crates Bought This Week</small><strong id="todaySales">0</strong><div class="live" id="dashboardAllTimePurchaseNote">All-time purchases: loading…</div></div>
       <div class="stat"><small>Crates Sold This Week</small><strong id="weekSales">0</strong></div>
-      <div class="stat"><small>Cash In Hand</small><strong id="allSales">GH₵0.00</strong><div class="live">Actual available cash after purchases and expenses.</div></div>
+      <div class="stat"><small>Cash In Hand</small><strong id="allSales">GH₵0.00</strong><div class="live">Available purchase-cost cash after reinvestment-funded purchases.</div></div>
       <div class="stat profit" id="dashboardProfitCard" style="background:#dcfce7;border-color:#16a34a;color:#14532d"><small>Actual Profit + On-Credit</small><strong id="dashboardProfitValue">GH₵0.00</strong><div class="live" id="dashboardProfitNote">Realised profit plus unpaid-credit profit only.</div></div>
       <div class="stat" id="dashboardRemainingCard"><small>Remaining Stock (including unpaid credit)</small><strong id="dashboardRemaining">0</strong><div id="dashboardRemainingBreakdown">0 available + 0 on-credit</div></div>
       <button type="button" class="stat statAction" id="dashboardCreditCard" aria-label="Open On-Credit records"><small>On-Credit Crates (unpaid) — Open records</small><strong id="dashboardCreditUnits">0</strong><div id="dashboardCreditBreakdown" class="live">View outstanding customer credit</div></button>
@@ -1568,8 +1568,8 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
   </form>
  </div>
  <div class="panel financePane" data-finance-pane="cash" style="display:none">
-  <h2>Cash &amp; Capital Ledger</h2><p class="stockNote">Cash is calculated once per week: opening cash + recorded sales receipts − stock purchases − operating expenses. Carry-forward cash is not new capital.</p>
-  <div class="stats"><div class="stat"><small>Opening Cash Adjustment (separate)</small><strong id="cashOpeningDisplay">GH₵0.00</strong></div><div class="stat"><small>Original Cost Recovered from Paid Sales</small><strong id="cashSalesDisplay">GH₵0.00</strong></div><div class="stat"><small>Reinvestment Purchases</small><strong id="cashPurchasesDisplay">GH₵0.00</strong></div><div class="stat"><small>Operating Expenses</small><strong id="cashExpensesDisplay">GH₵0.00</strong></div><div class="stat profit"><small>Reinvestment Cash Available</small><strong id="cashClosingDisplay">GH₵0.00</strong></div></div>
+  <h2>Cash &amp; Capital Ledger</h2><p class="stockNote">Cash in Hand and Reinvestment Cash track recovered purchase cost less reinvestment-funded purchases and Admin cash movements. Operating expenses are excluded completely from cash and capital; they are recorded only in Profit & Loss. Carry-forward cash is not new capital.</p>
+  <div class="stats"><div class="stat"><small>Opening Cash Adjustment (separate)</small><strong id="cashOpeningDisplay">GH₵0.00</strong></div><div class="stat"><small>Original Cost Recovered from Paid Sales</small><strong id="cashSalesDisplay">GH₵0.00</strong></div><div class="stat"><small>Reinvestment Purchases</small><strong id="cashPurchasesDisplay">GH₵0.00</strong></div><div class="stat profit"><small>Reinvestment Cash Available</small><strong id="cashClosingDisplay">GH₵0.00</strong></div></div>
   <form id="openingCashForm" class="grid"><div><label>Set / Adjust Opening Cash (GH₵)</label><input id="openingCashInput" type="number" min="0" step="0.01" required></div><div style="align-self:end"><button class="primary" type="submit">Save Opening Cash</button></div></form>
   <p class="live">Adjustments are audited. On weekly close, the calculated closing cash is carried into the next week's opening balance automatically.</p>
  </div>
@@ -2226,10 +2226,10 @@ async function loadStock(){
   const physicalRemaining=availableRemaining;
   const unpaidCreditRemaining=unpaidCreditUnits;
   const dashboardRemaining=physicalRemaining+unpaidCreditRemaining;
-  // Cash is a business-wide running balance: initial capital + cash actually received
-  // from paid sales - every purchase/reinvestment - operating expenses. Unpaid credit
-  // is excluded until payment is confirmed. Batch cash_in_hand values are snapshots,
-  // so summing or selecting one of them is not a valid ledger calculation.
+  // Cash is a business-wide purchase-cost balance: purchase cost recovered from paid sales
+  // less reinvestment-funded purchases and Admin net cash collections. Operating expenses
+  // are excluded entirely and are calculated only in Profit & Loss. Unpaid credit is
+  // excluded until payment is confirmed. Batch cash_in_hand values are snapshots.
   const expenseResult=await selectWorkerRows("worker_stock_expenses","*");
   const firstCapital=[...purchaseRows].filter(r=>Number(r.capital_amount||0)!==0).sort((a,b)=>String(a.stock_date||a.created_at||"").localeCompare(String(b.stock_date||b.created_at||"")))[0];
   const openingBusinessCapital=Number(firstCapital?.capital_amount||0);
@@ -3724,7 +3724,7 @@ window.addEventListener("load",()=>start(),{once:true});
   const creditProjection=openCredits.reduce((n,c)=>{const b=batchMap.get(String(c.stock_batch_id));if(!b)return n;const q=window.EZELEXAccounting.unpaidCrates(c),due=window.EZELEXAccounting.unpaid(c);return n+(due-q*Number(b.cost_per_unit||0));},0);
   const potentialProfit=netProfit+remainingProjection+creditProjection;
   paintReinvestmentCash({recovered,spent,balance:cash});
-  $f('financeWeekPurchases').textContent=fmt(purchases);$f('cashOpeningDisplay').textContent=fmt(financeCashRow?.opening_cash||0);$f('cashSalesDisplay').textContent=fmt(recovered);$f('cashPurchasesDisplay').textContent=fmt(spent);$f('cashExpensesDisplay').textContent=fmt(expenseAll);$f('cashClosingDisplay').textContent=fmt(cash);$f('openingCashInput').value=Number(financeCashRow?.opening_cash||0).toFixed(2);
+  $f('financeWeekPurchases').textContent=fmt(purchases);$f('cashOpeningDisplay').textContent=fmt(financeCashRow?.opening_cash||0);$f('cashSalesDisplay').textContent=fmt(recovered);$f('cashPurchasesDisplay').textContent=fmt(spent);$f('cashClosingDisplay').textContent=fmt(cash);$f('openingCashInput').value=Number(financeCashRow?.opening_cash||0).toFixed(2);
   if($f('allSales'))$f('allSales').textContent=fmt(cash);
   $f('pnlTrading').textContent=fmt(trading);$f('pnlExpenses').textContent=fmt(expenseAll);$f('pnlNet').textContent=fmt(netProfit);$f('pnlNetCard').classList.toggle('loss',netProfit<0);$f('pnlNetCard').classList.toggle('profit',netProfit>=0);
   $f('pnlRemainingProjection').textContent=fmt(remainingProjection);$f('pnlCreditProjection').textContent=fmt(creditProjection);$f('pnlPotential').textContent=fmt(potentialProfit);
