@@ -2095,6 +2095,16 @@ function creditPaidForBatch(batchId){const paid=(creditRows||[]).filter(c=>Strin
 function calculateStockCashInHand(batch){
   return Math.max(0,Number(batch?.sold_cost??(Number(batch?.sold_quantity||0)*Number(batch?.cost_per_unit||0))));
 }
+// One logical product balance: derive available crates from the underlying
+// quantities and unpaid credit, rather than trusting stale per-row remaining_quantity.
+function availableStockUnits(batch){
+  const total=Math.max(0,Number(batch?.total_quantity||0));
+  const sold=Math.max(0,Number(batch?.sold_quantity||0));
+  const damage=Math.max(0,Number(batch?.damage_quantity||0));
+  const loss=Math.max(0,Number(batch?.loss_quantity||0));
+  const credit=window.EZELEXAccounting.creditForBatch(batch?.id,creditRows||[]).units;
+  return Math.max(0,total-sold-damage-loss-credit);
+}
 function unpaidCreditForBatch(batchId){return (creditRows||[]).filter(c=>String(c.stock_batch_id||"")===String(batchId||"")).reduce((n,c)=>n+Math.max(0,Number(c.quantity||0)-Number(c.crates_paid||0)),0);}
 function creditPaymentProfitForRows(rows){const ids=new Set((rows||[]).map(r=>String(r.id)));return (creditPaymentRows||[]).filter(p=>!p.reversed_at&&ids.has(String(p.stock_batch_id))).reduce((sum,p)=>sum+Number(p.profit_amount||0),0);}
 function creditPaymentQtyForRows(rows){const ids=new Set((rows||[]).map(r=>String(r.id)));return (creditPaymentRows||[]).filter(p=>!p.reversed_at&&ids.has(String(p.stock_batch_id))).reduce((sum,p)=>sum+Number(p.crates_paid||0),0);}
@@ -2107,7 +2117,7 @@ function calculateStock(){
       damage=rows.reduce((a,r)=>a+Number(r.damage_quantity||0),0),
       loss=rows.reduce((a,r)=>a+Number(r.loss_quantity||0),0),
       credits=rows.reduce((a,r)=>a+window.EZELEXAccounting.creditForBatch(r.id,creditRows||[]).units,0),
-      remaining=rows.reduce((a,r)=>a+Number(r.remaining_quantity||0),0)-num("stockSold"),
+      remaining=rows.reduce((a,r)=>a+availableStockUnits(r),0)-num("stockSold"),
       unitCost=total?rows.reduce((a,r)=>a+Number(r.total_quantity||0)*Number(r.cost_per_unit||0),0)/total:0,
       revenue=rows.reduce((a,r)=>a+Number(r.sales_revenue||0),0)+num("stockSold")*(Number($("sellPrice").value)||0),
       soldCost=rows.reduce((a,r)=>a+Number(r.sold_cost||0),0)+num("stockSold")*unitCost;
@@ -2315,7 +2325,7 @@ async function loadStock(){
       g.total+=Number(r.total_quantity||0);
       g.sold+=Number(r.sold_quantity||0);
       g.damage+=Number(r.damage_quantity||0);
-      g.remaining+=Number(r.remaining_quantity||0);
+      g.remaining+=availableStockUnits(r);
       g.capital+=Number(r.capital_amount??(r.stock_type==="carry_forward"?0:r.purchase_total??0));
       // Carry-forward is opening stock, never a new purchase. Only actual
       // original/reinvestment batches contribute to this week's purchase total.
@@ -2333,7 +2343,7 @@ async function loadStock(){
       const editButton=g.items.length
         ? `<button type="button" class="primary" onclick='editStockGroup(${JSON.stringify(editIds)})'>Edit</button>`
         : '<span class="muted">No stock record</span>';
-      const saleButton=g.items.some(r=>Number(r.remaining_quantity||0)>0)
+      const saleButton=g.items.some(r=>availableStockUnits(r)>0)
         ? `<button type="button" class="secondary" onclick='recordStockCashSale(${JSON.stringify(g.label).replace("<", "\\u003c")})'>Record Cash Sale</button>`
         : '';
       const productLabel=esc(g.label)+(g.hasOpening?' <span class="badge">Includes opening stock</span>':'');
@@ -2791,7 +2801,7 @@ window.editStockGroup=async function(ids){
   const label=$("stockSold")?.previousElementSibling;if(label)label.textContent="Sold Quantity to Add (combined stock)";
   $("saveStockBtn").textContent="Update Stock Record";$("cancelEditStockBtn").style.display="inline-block";$("deleteStockBtn").style.display="none";
   updateStockFormCreditSummary("");activateMainSection("stock");document.querySelectorAll(".stockSubItem").forEach(b=>b.classList.toggle("active",b.dataset.stockView==="manage"));document.querySelectorAll("[data-stock-panel]").forEach(panel=>panel.classList.toggle("active",panel.dataset.stockPanel==="manage"));calculateStock();
-  msg("stockMsg",`Combined edit: ${rows.reduce((a,r)=>a+Number(r.remaining_quantity||0),0)} crates are available across ${rows.length} purchase batches. Enter the total sold quantity once; it will be allocated automatically.`,"success");
+  msg("stockMsg",`Combined available stock: ${rows.reduce((a,r)=>a+availableStockUnits(r),0)} crates. Enter the total quantity sold once.`,"success");
   setTimeout(()=>$("manageStockPanel")?.scrollIntoView({behavior:"smooth",block:"start"}),50);
 };
 window.editStock=async function(id){
@@ -2826,15 +2836,15 @@ $("saveStockBtn").onclick=async()=>{
   if(editingStockGroupRows){
     const requested=Math.floor(num("stockSold"));
     const rows=[...editingStockGroupRows].sort((a,b)=>Number(b.remaining_quantity||0)-Number(a.remaining_quantity||0));
-    const available=rows.reduce((a,r)=>a+Number(r.remaining_quantity||0),0);
+    const available=rows.reduce((a,r)=>a+availableStockUnits(r),0);
     if(!Number.isInteger(num("stockSold"))||requested<=0||requested>available){msg("stockMsg",`Enter a whole number from 1 to ${available} crates.`,"error");return;}
     let left=requested;const allocations=[];
-    for(const r of rows){if(left<=0)break;const qty=Math.min(left,Number(r.remaining_quantity||0));if(qty>0){allocations.push({r,qty});left-=qty;}}
+    for(const r of rows){if(left<=0)break;const qty=Math.min(left,availableStockUnits(r));if(qty>0){allocations.push({r,qty});left-=qty;}}
     for(const {r,qty} of allocations){
       const unit=Number(r.cost_per_unit||0),price=Number(r.selling_price_per_unit||0),oldSold=Number(r.sold_quantity||0),newSold=oldSold+qty;
       const credit=window.EZELEXAccounting.creditForBatch(r.id,creditRows||[]),damage=Number(r.damage_quantity||0),loss=Number(r.loss_quantity||0);
       const revenue=Number(r.sales_revenue||0)+qty*price,soldCost=Number(r.sold_cost||0)+qty*unit;
-      const remaining=Math.max(0,Number(r.remaining_quantity||0)-qty),remainingValue=remaining*unit;
+      const remaining=Math.max(0,availableStockUnits(r)-qty),remainingValue=remaining*unit;
       const record={...r,sold_quantity:newSold,sales_revenue:revenue,sold_cost:soldCost,remaining_quantity:remaining,remaining_value:remainingValue,profit_loss:revenue-soldCost-Number(r.damage_value||damage*unit)-Number(r.loss_value||loss*unit),credit_sales_normalized:true};
       const saved=await db.rpc("ezelex_update_stock_batch_with_purchase",{p_stock_batch_id:r.id,p_record:record,p_additional_purchase:null,p_idempotency_key:crypto.randomUUID()});
       if(saved.error)throw new Error(saved.error.message||"A batch update failed");
