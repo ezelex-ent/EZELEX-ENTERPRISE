@@ -1627,6 +1627,13 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
         <button type="button" class="secondary" id="paymentCalendarNext">Next month ›</button>
         <button type="button" class="primary" id="paymentCalendarRefresh">Refresh</button>
       </div>
+      <div class="paymentCalendarSearch" style="display:flex;flex-wrap:wrap;align-items:end;gap:9px;margin:10px 0 16px">
+        <label for="paymentCalendarSearchDate" style="flex:1;min-width:190px">Find a payment by date or contract week
+          <input type="date" id="paymentCalendarSearchDate" style="display:block;width:100%;margin:6px 0 0">
+        </label>
+        <button type="button" class="primary" id="paymentCalendarSearchBtn">Find week</button>
+        <button type="button" class="secondary" id="paymentCalendarSearchClear">Clear</button>
+      </div>
       <div id="paymentCalendarMsg" aria-live="polite" class="msg"></div>
       <div id="paymentCalendarGrid" class="paymentCalendarGrid" role="grid" aria-label="Payment history calendar"></div>
       <div class="infoBox" style="margin-top:16px">
@@ -2691,7 +2698,7 @@ async function loadDriverPaymentHistory() {
   const grid = $("paymentCalendarGrid");
   const msgBox = $("paymentCalendarMsg");
   if (!grid || !currentUser || !isDriverRole(profile?.role)) return;
-  if (msgBox) { msgBox.className = "msg"; msgBox.textContent = "Loading your confirmed weekly payments…"; }
+  if (msgBox) { msgBox.className = "msg"; msgBox.textContent = "Loading Admin-confirmed weekly payments…"; }
   grid.innerHTML = "";
   try {
     const contractsResult = await db.from("tricycle_contracts").select("id,driver_user_id").eq("driver_user_id", currentUser.id);
@@ -2706,57 +2713,72 @@ async function loadDriverPaymentHistory() {
     }
     const [paymentsResult, reports] = await Promise.all([
       db.from("tricycle_contract_payments")
-        .select("id,contract_id,amount,payment_date,created_at,payment_method,reference,source_type,notes")
+        .select("id,contract_id,amount,payment_date,created_at,payment_method,reference,source_type,source_report_id,notes")
         .in("contract_id", contractIds).order("payment_date", {ascending:true}),
       getDriverWeeklyReports("id,contract_id,week_start,week_end,payment_amount,status,submitted_at")
     ]);
     if (paymentsResult.error) throw paymentsResult.error;
     const allowed = new Set(contractIds.map(String));
+    const reportRows = (reports || []).filter(r => allowed.has(String(r.contract_id)));
+    const approvedReports = reportRows.filter(r => String(r.status || "").trim().toLowerCase() === "approved");
+    const approvedReportIds = new Set(approvedReports.map(r => String(r.id)));
     const byContractWeek = new Map();
     const getBucket = (contractId, monday) => {
       const key = String(contractId) + "|" + monday;
-      if (!byContractWeek.has(key)) byContractWeek.set(key, {contract_id:contractId, monday, approvedReportAmount:0, ledgerAmount:0, historicalAmount:0, reportRows:[], ledgerRows:[]});
+      if (!byContractWeek.has(key)) byContractWeek.set(key, {contract_id:contractId, monday, approvedReportAmount:0, approvedLedgerAmount:0, adjustmentAmount:0, historicalAmount:0, reportRows:[], ledgerRows:[]});
       return byContractWeek.get(key);
     };
-    // Only Admin-approved weekly reports count. Their contract week, not the
-    // submission or approval timestamp, determines the Monday calendar date.
-    (reports || []).filter(r => allowed.has(String(r.contract_id)) && String(r.status || "").trim().toLowerCase() === "approved")
-      .forEach(r => {
-        const monday = paymentCalendarMonday(r.week_start);
-        const amount = Math.max(0, Number(r.payment_amount || 0));
-        if (!monday || !amount) return;
-        const bucket = getBucket(r.contract_id, monday);
-        bucket.approvedReportAmount += amount;
-        bucket.reportRows.push({kind:"Approved weekly report", amount, reference:r.id || "", date:r.submitted_at || ""});
-      });
+    // A weekly report counts only while its current status is Approved.
+    // Rejected, pending, declined and resubmitted reports are never payments.
+    approvedReports.forEach(r => {
+      const monday = paymentCalendarMonday(r.week_start);
+      const amount = Math.max(0, Number(r.payment_amount || 0));
+      if (!monday || !amount) return;
+      const bucket = getBucket(r.contract_id, monday);
+      bucket.approvedReportAmount += amount;
+      bucket.reportRows.push({kind:"Admin-approved weekly report", amount, reference:r.id || "", date:r.submitted_at || ""});
+    });
     (paymentsResult.data || []).filter(p => allowed.has(String(p.contract_id)) && Number(p.amount || 0) > 0).forEach(p => {
+      const source = String(p.source_type || "").trim().toLowerCase();
+      const amount = Math.max(0, Number(p.amount || 0));
       const historical = driverHistoricalAllocationInfo(p);
+      const isHistorical = source.includes("historical") && !/historical excess credit/i.test(String(p.notes || ""));
+      const isWeeklyReport = source === "weekly_report" || !!p.source_report_id;
+      // Weekly-report ledger entries are accepted only when linked to a report
+      // that is currently Approved. This is the strict rejected-sale safeguard.
+      if (isWeeklyReport && (!p.source_report_id || !approvedReportIds.has(String(p.source_report_id)))) return;
+      // The only ordinary ledger adjustments accepted here are explicit Admin
+      // adjustments. Unknown/unlinked ledger rows cannot silently mark a week Paid.
+      const isAdjustment = source === "adjustment";
+      if (!isHistorical && !isWeeklyReport && !isAdjustment) return;
       const paymentDate = historical?.start || p.payment_date || p.created_at;
       const monday = paymentCalendarMonday(paymentDate);
       if (!monday) return;
       const bucket = getBucket(p.contract_id, monday);
-      const amount = Math.max(0, Number(p.amount || 0));
-      if (historical) {
+      if (isHistorical) {
         bucket.historicalAmount += amount;
         bucket.ledgerRows.push({kind:"Historical payment", amount, reference:p.reference || p.notes || "", date:p.payment_date || p.created_at || ""});
-      } else if (!String(p.notes || "").toLowerCase().includes("historical excess credit")) {
-        bucket.ledgerAmount += amount;
-        bucket.ledgerRows.push({kind:p.payment_method || p.source_type || "Confirmed payment", amount, reference:p.reference || p.notes || "", date:p.payment_date || p.created_at || ""});
+      } else if (isAdjustment) {
+        bucket.adjustmentAmount += amount;
+        bucket.ledgerRows.push({kind:"Admin-confirmed adjustment", amount, reference:p.reference || p.notes || "", date:p.payment_date || p.created_at || ""});
+      } else {
+        bucket.approvedLedgerAmount += amount;
+        bucket.ledgerRows.push({kind:"Approved weekly payment", amount, reference:p.reference || p.notes || p.source_report_id || "", date:p.payment_date || p.created_at || ""});
       }
     });
-    // A weekly report and its matching ledger entry can describe the same
-    // payment. Use the greater confirmed source, not their sum, then add any
-    // separately recorded historical allocation for that contract week.
+    // Report and its linked ledger row are two records for the same payment.
+    // Use the greater amount, not their sum. Independent Admin adjustments and
+    // historical allocations are then added to that confirmed weekly amount.
     paymentCalendarRows = [...byContractWeek.values()].map(b => ({
       ...b,
-      amount: b.historicalAmount + Math.max(b.approvedReportAmount, b.ledgerAmount),
+      amount: b.historicalAmount + b.adjustmentAmount + Math.max(b.approvedReportAmount, b.approvedLedgerAmount),
       details: [...b.reportRows, ...b.ledgerRows]
     })).filter(b => b.amount > 0);
     renderDriverPaymentCalendar();
     if (msgBox) {
       msgBox.className = paymentCalendarRows.length ? "msg success" : "msg";
       msgBox.textContent = paymentCalendarRows.length
-        ? "Confirmed payments appear on the Monday of their contract week. Tuesday–Saturday show Paid; Sunday marks the week closing."
+        ? "Only Admin-approved reports and confirmed Admin adjustments are shown. Rejected and pending sales are excluded. Payments appear on their contract-week Monday."
         : "No Admin-confirmed payments have been recorded for your linked contract yet.";
     }
   } catch (error) {
@@ -2844,6 +2866,25 @@ $("paymentCalendarNext")?.addEventListener("click", () => {
   paymentCalendarSelectedDate = ""; renderDriverPaymentCalendar();
 });
 $("paymentCalendarRefresh")?.addEventListener("click", loadDriverPaymentHistory);
+$("paymentCalendarSearchBtn")?.addEventListener("click", () => {
+  const value = $("paymentCalendarSearchDate")?.value || "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const box = $("paymentCalendarMsg");
+    if (box) { box.className = "msg error"; box.textContent = "Choose a date first to find its Monday–Sunday contract week."; }
+    return;
+  }
+  paymentCalendarSelectedDate = value;
+  const parts = value.split("-").map(Number);
+  paymentCalendarDate = new Date(parts[0], parts[1] - 1, 1);
+  renderDriverPaymentCalendar();
+  renderDriverPaymentDayDetails(value);
+});
+$("paymentCalendarSearchClear")?.addEventListener("click", () => {
+  const input = $("paymentCalendarSearchDate");
+  if (input) input.value = "";
+  paymentCalendarSelectedDate = "";
+  renderDriverPaymentCalendar();
+});
 
 
 async function getDriverOwnedContracts(){
