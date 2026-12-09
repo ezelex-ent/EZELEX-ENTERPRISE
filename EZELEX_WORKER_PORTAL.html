@@ -2122,7 +2122,8 @@ function calculateStock(){
       damage=rows.reduce((a,r)=>a+Number(r.damage_quantity||0),0),
       loss=rows.reduce((a,r)=>a+Number(r.loss_quantity||0),0),
       credits=rows.reduce((a,r)=>a+window.EZELEXAccounting.creditForBatch(r.id,creditRows||[]).units,0),
-      remaining=rows.reduce((a,r)=>a+availableStockUnits(r),0)-num("stockSold"),
+      availableBefore=rows.reduce((a,r)=>a+availableStockUnits(r),0),
+      remaining=availableBefore-num("stockSold"),
       unitCost=total?rows.reduce((a,r)=>a+Number(r.total_quantity||0)*Number(r.cost_per_unit||0),0)/total:0,
       revenue=rows.reduce((a,r)=>a+Number(r.sales_revenue||0),0)+num("stockSold")*(Number($("sellPrice").value)||0),
       soldCost=rows.reduce((a,r)=>a+Number(r.sold_cost||0),0)+num("stockSold")*unitCost;
@@ -2132,8 +2133,8 @@ function calculateStock(){
     $("calcRemaining").textContent=Math.max(0,remaining+credits)+" units";$("calcRemainingValue").textContent=money(Math.max(0,remaining+credits)*unitCost)+" projected stock value";
     $("calcUnitCost").textContent=money(unitCost);$("calcSoldCost").textContent=money(soldCost);
     $("calcAccounted").textContent=accounted+" units";
-    $("calcAccountedNote").textContent=num("stockSold")>remaining?"Sold quantity exceeds combined available stock.":"One stock balance · sold crates are deducted from your available stock";
-    $("saveStockBtn").disabled=total<=0||num("stockSold")<0||num("stockSold")>remaining;
+    $("calcAccountedNote").textContent=num("stockSold")>availableBefore?"Sold quantity exceeds available stock.":"One stock balance · sold crates are deducted from your available stock";
+    $("saveStockBtn").disabled=total<=0||num("stockSold")<0||num("stockSold")>availableBefore;
     return;
   }
   const total=num("stockTotal"),unitCost=num("costPerUnit"),price=num("sellPrice"),enteredSold=num("stockSold");
@@ -2355,7 +2356,7 @@ async function loadStock(){
       return `<tr><td>${esc(g.latestDate||"—")}</td><td>${productLabel}</td><td>${esc(g.total)}</td><td>${esc(g.sold)}</td><td>${esc(g.damage)}</td><td><strong>${esc(g.remaining)}</strong></td><td>${money(g.capital)}</td><td>${money(g.purchase)}</td><td>${money(g.cash)}</td><td>${money(g.profit)}</td><td>${editButton}<br>${saleButton}</td></tr>`;
     }).join("");
   }
-  const sel=$("creditStockBatch");if(sel){const prev=sel.value;sel.innerHTML='<option value="">Choose stock batch</option>'+allRows.filter(r=>String(r.week_id||"")===String(currentStockWeek?.id||"")&&Number(r.remaining_quantity||0)>0).map(r=>`<option value="${esc(r.id)}">${esc(dateOnly(r.stock_date))} — ${esc(r.product_service||"Stock")} (remaining ${Number(r.remaining_quantity||0)})</option>`).join("");if(allRows.some(r=>r.id===prev))sel.value=prev;}
+  const sel=$("creditStockBatch");if(sel){const prev=sel.value;sel.innerHTML='<option value="">Choose available product stock</option>'+allRows.filter(r=>String(r.week_id||"")===String(currentStockWeek?.id||"")&&Number(r.remaining_quantity||0)>0).map(r=>`<option value="${esc(r.id)}">${esc(dateOnly(r.stock_date))} — ${esc(r.product_service||"Stock")} (remaining ${Number(r.remaining_quantity||0)})</option>`).join("");if(allRows.some(r=>r.id===prev))sel.value=prev;}
   $("saveStockBtn").disabled=!!currentStockWeek&&currentStockWeek.status!=="open"&&!editingStockId;
   await loadDeletedStock();
   if(typeof window.updateEzelexBillboard==="function")window.updateEzelexBillboard();
@@ -2365,43 +2366,46 @@ async function loadStock(){
 // The database locks the worker and batch, checks physical stock, updates the batch,
 // and posts the cost-recovery/profit event atomically.
 window.recordStockCashSale=async function(productName){
+  // One visible product balance; source rows remain internal for accounting/audit.
   const candidates=(liveStockRows||[]).filter(r=>
     !r.deleted_at && String(r.product_service||"")===String(productName||"") &&
     String(r.week_id||"")===String(currentStockWeek?.id||"") &&
-    Number(r.remaining_quantity||0)>0
-  );
-  if(!candidates.length){msg("stockLiveMsg","No available crates were found for this product in the current weekly book.","error");return;}
-  let batch=candidates[0];
-  if(candidates.length>1){
-    const choices=candidates.map((r,i)=>`${i+1}. ${dateOnly(r.stock_date)} — ${Number(r.remaining_quantity||0)} crates available (cost ${money(r.cost_per_unit||0)} each)`).join("\n");
-    const answer=prompt(`Choose stock for ${productName}:\n${choices}\nEnter the stock number:` ,"1");
-    if(answer===null)return;
-    const index=Number(answer)-1;
-    if(!Number.isInteger(index)||index<0||index>=candidates.length){msg("stockLiveMsg","Invalid stock batch selection.","error");return;}
-    batch=candidates[index];
-  }
-  const available=Number(batch.remaining_quantity||0);
-  const quantityText=prompt(`How many crates of ${productName} were sold for cash? Available: ${available}`,"1");
+    availableStockUnits(r)>0
+  ).sort((a,b)=>dateOnly(a.stock_date).localeCompare(dateOnly(b.stock_date))||String(a.id).localeCompare(String(b.id)));
+  const available=candidates.reduce((sum,r)=>sum+availableStockUnits(r),0);
+  if(available<=0){msg("stockLiveMsg","No available crates were found for this product in the current weekly book.","error");return;}
+  const quantityText=prompt(`How many crates of ${productName} were sold for cash? Total available: ${available}`,"1");
   if(quantityText===null)return;
   const quantity=Number(quantityText);
-  if(!Number.isInteger(quantity)||quantity<=0||quantity>available){msg("stockLiveMsg","Enter a whole number of crates within the available physical stock.","error");return;}
-  const suggested=Number((quantity*Number(batch.selling_price_per_unit||0)).toFixed(2));
+  if(!Number.isInteger(quantity)||quantity<=0||quantity>available){msg("stockLiveMsg",`Enter a whole number from 1 to ${available} crates.`,"error");return;}
+  const allocations=[];let left=quantity;
+  for(const row of candidates){if(left<=0)break;const take=Math.min(left,availableStockUnits(row));if(take>0){allocations.push({row,quantity:take});left-=take;}}
+  const suggested=Number(allocations.reduce((sum,a)=>sum+a.quantity*Number(a.row.selling_price_per_unit||0),0).toFixed(2));
   const amountText=prompt(`Enter the total cash received for ${quantity} crates (GH₵):`,String(suggested));
   if(amountText===null)return;
   const amount=Number(amountText);
   if(!Number.isFinite(amount)||amount<0){msg("stockLiveMsg","Enter a valid cash sale amount.","error");return;}
-  if(!confirm(`Record ${quantity} crates of ${productName} sold for GH₵${amount.toFixed(2)}?`))return;
+  if(!confirm(`Record one sale of ${quantity} crates of ${productName} for GH₵${amount.toFixed(2)}?`))return;
+  let completed=0,remainingAmount=amount;
   try{
-    const {data,error}=await db.rpc("ezelex_record_stock_cash_sale",{
-      p_idempotency_key:crypto.randomUUID(),p_stock_batch_id:batch.id,
-      p_sale_date:today(),p_quantity:quantity,p_sale_amount:amount,
-      p_notes:"Direct cash sale recorded from Worker Portal"
-    });
-    if(error)throw error;
+    for(let i=0;i<allocations.length;i++){
+      const a=allocations[i];
+      const part=i===allocations.length-1?remainingAmount:Number((amount*a.quantity/quantity).toFixed(2));
+      remainingAmount=Number((remainingAmount-part).toFixed(2));
+      const {error}=await db.rpc("ezelex_record_stock_cash_sale",{
+        p_idempotency_key:crypto.randomUUID(),p_stock_batch_id:a.row.id,
+        p_sale_date:today(),p_quantity:a.quantity,p_sale_amount:part,
+        p_notes:"Direct cash sale recorded from unified product stock balance"
+      });
+      if(error)throw error;
+      completed+=a.quantity;
+    }
     await Promise.all([loadStock(),loadStockHistory(),loadFinance()]);
-    msg("stockLiveMsg",`Cash sale recorded. Cost recovered: ${money(data?.cost_recovered||0)}; trading profit: ${money(data?.trading_profit||0)}.`,"success");
+    msg("stockLiveMsg",`Cash sale recorded: ${quantity} crates of ${productName}. Cost recovery and profit have been refreshed.`,"success");
   }catch(error){
-    msg("stockLiveMsg","Cash sale was not recorded: "+(error?.message||String(error)),"error");
+    await Promise.all([loadStock(),loadStockHistory(),loadFinance()]);
+    const detail=completed?` ${completed} of ${quantity} crates were saved before the error; refresh and check the ledger before retrying.`:" No stock was confirmed as sold.";
+    msg("stockLiveMsg","Cash sale could not be fully recorded: "+(error?.message||String(error))+detail,"error");
   }
 };
 
@@ -2802,7 +2806,7 @@ window.editStockGroup=async function(ids){
   const price=rows.find(r=>Number(r.selling_price_per_unit||0)>0)?.selling_price_per_unit||0;
   $("editingStockId").value="__GROUP__";$("stockDate").value=today();$("stockProduct").value=rows[0].product_service||"";
   $("stockTotal").value=total;$("costPerUnit").value=cost;$("sellPrice").value=price;$("stockSold").value=0;$("stockDamage").value=0;
-  $("stockNotes").value="Sale entry across consolidated batches";$("capitalAmountEditField")?.classList.add("hidden");
+  $("stockNotes").value="Unified product stock balance";$("capitalAmountEditField")?.classList.add("hidden");
   const label=$("stockSold")?.previousElementSibling;if(label)label.textContent="Sold Quantity to Add (combined stock)";
   $("saveStockBtn").textContent="Update Stock Record";$("cancelEditStockBtn").style.display="inline-block";$("deleteStockBtn").style.display="none";
   updateStockFormCreditSummary("");activateMainSection("stock");document.querySelectorAll(".stockSubItem").forEach(b=>b.classList.toggle("active",b.dataset.stockView==="manage"));document.querySelectorAll("[data-stock-panel]").forEach(panel=>panel.classList.toggle("active",panel.dataset.stockPanel==="manage"));calculateStock();
@@ -2855,7 +2859,7 @@ $("saveStockBtn").onclick=async()=>{
       if(saved.error)throw new Error(saved.error.message||"A batch update failed");
     }
     editingStockGroupRows=null;editingStockId="";editingStockOriginal=null;stockCorrectionMode=false;$("editingStockId").value="";$("stockForm").reset();$("capitalAmountEditField")?.classList.remove("hidden");const soldLabel=$("stockSold")?.previousElementSibling;if(soldLabel)soldLabel.textContent="Sold Quantity";$("stockDate").value=today();$("stockSold").value=0;$("stockDamage").value=0;$("saveStockBtn").textContent="Save Stock Record";$("cancelEditStockBtn").style.display="none";$("deleteStockBtn").style.display="none";updateStockFormCreditSummary("");calculateStock();
-    await Promise.all([loadStock(),loadStockHistory(),loadStockWeeks()]);msg("stockMsg",`${requested} crates recorded across ${allocations.length} purchase batches.`,"success");return;
+    await Promise.all([loadStock(),loadStockHistory(),loadStockWeeks()]);msg("stockMsg",`${requested} crates recorded in the unified product stock balance.`,"success");return;
   }
   let intakeWeek=currentStockWeek;
   const enteredStockDate=$("stockDate").value;
