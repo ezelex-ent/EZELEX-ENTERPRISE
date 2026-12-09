@@ -1294,12 +1294,12 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
   </div>
     <div class="panel" id="weeklyStockPanel">
       <h2> Weekly Stock Book (Monday–Sunday)</h2>
-      <div class="stockNote">All purchases and stock batches you add during this business week are grouped under one weekly book. You can keep adding crates as business grows. The previous weeks stay saved for history and all-time reports; the Profit/Loss calculation is preserved.</div>
+      <div class="stockNote">All crates you add during this business week form one stock balance in your weekly book. You can keep adding crates as business grows. Previous weeks remain available in history and all-time reports; the Profit/Loss calculation is preserved.</div>
       <div id="weeklyStockMsg"></div>
       <div class="stockGrid">
         <div class="stockCard"><small>Current Week</small><strong id="weekRangeLabel">Loading…</strong><div id="weekStatusLabel">Checking weekly book</div></div>
         <div class="stockCard"><small>Crates Purchased This Week</small><strong id="weekPurchased">0</strong><div>All additions this week</div></div>
-        <div class="stockCard"><small>Crates Sold This Week</small><strong id="weekSold">0</strong><div>Across this week's batches</div></div>
+        <div class="stockCard"><small>Crates Sold This Week</small><strong id="weekSold">0</strong><div>From this week's stock</div></div>
         <div class="stockCard"><small>Crates Remaining This Week</small><strong id="weekRemaining">0</strong><div>Live weekly stock</div></div>
         <div class="stockCard" id="weekProfitCard"><small>Profit/Loss This Week</small><strong id="weekProfit">GH₵0.00</strong><div id="weekProfitLabel">Weekly result</div></div>
       </div>
@@ -1361,7 +1361,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
   <section id="stock" class="section">
     <div class="panel stock-subsection active" id="liveStockPanel" data-stock-panel="live">
       <h2> Live Stock & Profits</h2>
-      <div class="stockNote"><strong>Live central stock:</strong> saved stock batches are loaded from Ezelex records. The summary below is calculated from the stock records belonging to your worker account.</div>
+      <div class="stockNote"><strong>Live central stock:</strong> all your crates are shown as one available stock balance. The summary below is calculated from your worker account records.</div>
       <div id="stockLiveMsg"></div>
       <div class="stockGrid">
         <div class="stockCard"><small>Current Units</small><strong id="liveUnits">0</strong><div id="liveUnitsLabel">remaining</div></div>
@@ -1392,7 +1392,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
           <div style="margin-top:10px"><button id="openStockCreditBtn" type="button">Record On-Credit Sale for This Stock</button></div>
           <div id="stockFormCreditMsg" class="stockNote" style="margin-top:6px"></div>
         </div>
-        <div class="full"><label>Stock Notes</label><textarea id="stockNotes" placeholder="Optional notes about this stock batch"></textarea></div>
+        <div class="full"><label>Stock Notes</label><textarea id="stockNotes" placeholder="Optional notes about this stock record"></textarea></div>
       </form>
       <div class="stockGrid">
         <div class="stockCard"><small>Total Quantity / Purchase Cost</small><strong id="calcTotal">0 units</strong><div id="calcTotalValue">GH₵0.00 calculated</div></div>
@@ -1421,7 +1421,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
 
       <div class="panel" id="deletedStockRecoveryPanel" style="margin-top:20px;border:1px solid #f0c36d;background:#fffdf7">
         <h3>Deleted Original Stock — Recovery</h3>
-        <p class="stockNote">If an original stock batch was accidentally moved to Deleted Stock, it will appear here. Restore the original batch to return it to active stock. Its original quantities, financial figures, linked credit records and edit history are preserved.</p>
+        <p class="stockNote">If a stock record was accidentally moved to Deleted Stock, it will appear here. Restore it to return those crates to your stock balance. Its original quantities, financial figures, linked credit records and edit history are preserved.</p>
         <div id="deletedStockMsg" aria-live="polite"></div>
         <div class="tablebox"><table><thead><tr><th>Deleted Date &amp; Time</th><th>Original Stock Item</th><th>Stock Date</th><th>Total</th><th>Sold</th><th>Remaining</th><th>Recorded Profit/Loss</th><th>Unpaid Credit</th><th>Edit Entries</th><th>Recovery Action</th></tr></thead>
         <tbody id="deletedStockBody"><tr><td colspan="10">Loading deleted stock records...</td></tr></tbody></table></div>
@@ -1436,7 +1436,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
       
       <div id="creditMsg"></div>
       <form id="creditForm" class="grid">
-        <div><label>Stock Batch</label><select id="creditStockBatch" required><option value="">Choose stock batch</option></select></div>
+        <div><label>Stock / Crate</label><select id="creditStockBatch" required><option value="">Choose available stock</option></select></div>
         <div><label>Customer Name / Reference</label><input id="creditCustomer" required placeholder="Customer name or phone"></div>
         <div><label>Credit Date</label><input id="creditDate" type="date" required></div>
         <div><label>Crates on Credit</label><input id="creditQuantity" type="number" min="1" step="1" required></div>
@@ -1481,7 +1481,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
   <section id="stockHistory" class="section">
     <div class="panel">
       <h2> Stock Edit & Daily Sales History</h2>
-      <p>Each original stock batch keeps one permanent record. Use <strong>Correct Stock</strong> beside an edit to reopen that original batch, correct the figures and let the portal recalculate the totals. Edit-history entries are not used to delete original stock.</p>
+      <p>Your stock history is preserved for accurate records. Use <strong>Correct Stock</strong> beside an edit to correct the figures and let the portal recalculate your total stock. Edit-history entries are not used to delete original stock.</p>
       <div id="stockHistoryMsg"></div>
       <div class="stockGrid">
         <div class="stockCard"><small>Days With Sales</small><strong id="historyDaysCount">0</strong></div>
@@ -1553,7 +1553,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
 <section id="stockManagementSection" class="section">
  <div class="panel"><h2>Stock Management</h2><p>Manage reinvestment, cash movements, operating expenses and net profit. All entries are saved against your worker account.</p><div id="financeMsg" aria-live="polite"></div></div>
  <div class="panel financePane" data-finance-pane="reinvest">
-  <h2>Reinvest Cash in Hand</h2><p class="stockNote">Choose an existing stock item. The new purchase is saved as a separate batch linked to that product, so its purchase cost and history remain traceable while the product's total stock increases.</p>
+  <h2>Reinvest Cash in Hand</h2><p class="stockNote">Choose an existing stock item. The new crates are added to your existing stock balance. Purchase-cost history is retained internally so your financial records remain accurate.</p>
   <div class="stats"><div class="stat" id="reinvestCashCard"><small>Reinvestment Cash in Hand</small><strong id="financeCashAvailable">GH₵0.00</strong><div class="live">Only the original purchase cost recovered from paid crates sold. Profit is excluded. New reinvestment purchases reduce this balance.</div><div id="reinvestCashStatus" class="live" aria-live="polite"></div></div><div class="stat"><small>Current Week Purchases</small><strong id="financeWeekPurchases">GH₵0.00</strong></div></div>
   <form id="reinvestForm" class="grid">
    <div><label>Existing Stock Item</label><select id="reinvestProduct" required><option value="">Select an existing stock item</option></select></div>
@@ -2098,6 +2098,11 @@ function calculateStockCashInHand(batch){
 // One logical product balance: derive available crates from the underlying
 // quantities and unpaid credit, rather than trusting stale per-row remaining_quantity.
 function availableStockUnits(batch){
+  // loadStock() already refreshes remaining_quantity through EZELEXAccounting.
+  // It includes unpaid-credit reservations, so do not subtract credit twice.
+  const saved=Number(batch?.remaining_quantity);
+  if(batch && batch.remaining_quantity!=null && Number.isFinite(saved)) return Math.max(0,saved);
+  // Fallback for an unsynchronized draft with no saved remaining balance.
   const total=Math.max(0,Number(batch?.total_quantity||0));
   const sold=Math.max(0,Number(batch?.sold_quantity||0));
   const damage=Math.max(0,Number(batch?.damage_quantity||0));
@@ -2127,7 +2132,7 @@ function calculateStock(){
     $("calcRemaining").textContent=Math.max(0,remaining+credits)+" units";$("calcRemainingValue").textContent=money(Math.max(0,remaining+credits)*unitCost)+" projected stock value";
     $("calcUnitCost").textContent=money(unitCost);$("calcSoldCost").textContent=money(soldCost);
     $("calcAccounted").textContent=accounted+" units";
-    $("calcAccountedNote").textContent=num("stockSold")>remaining?"Sold quantity exceeds combined available stock.":"Combined batches · sold quantity will be allocated automatically";
+    $("calcAccountedNote").textContent=num("stockSold")>remaining?"Sold quantity exceeds combined available stock.":"One stock balance · sold crates are deducted from your available stock";
     $("saveStockBtn").disabled=total<=0||num("stockSold")<0||num("stockSold")>remaining;
     return;
   }
@@ -2365,11 +2370,11 @@ window.recordStockCashSale=async function(productName){
     String(r.week_id||"")===String(currentStockWeek?.id||"") &&
     Number(r.remaining_quantity||0)>0
   );
-  if(!candidates.length){msg("stockLiveMsg","No available stock batch was found for this product in the current weekly book.","error");return;}
+  if(!candidates.length){msg("stockLiveMsg","No available crates were found for this product in the current weekly book.","error");return;}
   let batch=candidates[0];
   if(candidates.length>1){
     const choices=candidates.map((r,i)=>`${i+1}. ${dateOnly(r.stock_date)} — ${Number(r.remaining_quantity||0)} crates available (cost ${money(r.cost_per_unit||0)} each)`).join("\n");
-    const answer=prompt(`Choose the stock batch for ${productName}:\n${choices}\nEnter the batch number:` ,"1");
+    const answer=prompt(`Choose stock for ${productName}:\n${choices}\nEnter the stock number:` ,"1");
     if(answer===null)return;
     const index=Number(answer)-1;
     if(!Number.isInteger(index)||index<0||index>=candidates.length){msg("stockLiveMsg","Invalid stock batch selection.","error");return;}
@@ -2763,7 +2768,7 @@ $("openStockCreditBtn")?.addEventListener("click",()=>{
     return;
   }
   const batch=liveStockRows.find(r=>String(r.id)===String(editingStockId));
-  if(!batch){msg("stockFormCreditMsg","This stock batch is not loaded yet. Save the stock, then try again.","error");return;}
+  if(!batch){msg("stockFormCreditMsg","Your stock record is not loaded yet. Save the stock, then try again.","error");return;}
   const selector=$("creditStockBatch");
   if(selector)selector.value=editingStockId;
   document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
@@ -2771,7 +2776,7 @@ $("openStockCreditBtn")?.addEventListener("click",()=>{
   document.querySelector('.tab[data-tab="credit"]')?.classList.add("active");
   $("credit").classList.add("active");
   $("creditCustomer")?.focus();
-  msg("creditMsg","Recording credit against: "+esc(batch.product_service||"Stock")+". Enter the customer and quantity below.","success");
+  msg("creditMsg","Recording credit against your stock: "+esc(batch.product_service||"Stock")+". Enter the customer and quantity below.","success");
 });
 function startStockEdit(r){
   editingStockGroupRows=null; editingStockId=r.id||""; editingStockOriginal={...r}; $("editingStockId").value=editingStockId; $("deleteStockBtn").style.display="inline-block";
@@ -2801,7 +2806,7 @@ window.editStockGroup=async function(ids){
   const label=$("stockSold")?.previousElementSibling;if(label)label.textContent="Sold Quantity to Add (combined stock)";
   $("saveStockBtn").textContent="Update Stock Record";$("cancelEditStockBtn").style.display="inline-block";$("deleteStockBtn").style.display="none";
   updateStockFormCreditSummary("");activateMainSection("stock");document.querySelectorAll(".stockSubItem").forEach(b=>b.classList.toggle("active",b.dataset.stockView==="manage"));document.querySelectorAll("[data-stock-panel]").forEach(panel=>panel.classList.toggle("active",panel.dataset.stockPanel==="manage"));calculateStock();
-  msg("stockMsg",`Combined available stock: ${rows.reduce((a,r)=>a+availableStockUnits(r),0)} crates. Enter the total quantity sold once.`,"success");
+  msg("stockMsg",`Available stock: ${rows.reduce((a,r)=>a+availableStockUnits(r),0)} crates. Enter the total quantity sold once.`,"success");
   setTimeout(()=>$("manageStockPanel")?.scrollIntoView({behavior:"smooth",block:"start"}),50);
 };
 window.editStock=async function(id){
@@ -2962,13 +2967,13 @@ $('saveCreditBtn')?.addEventListener('click',async()=>{
  const amount=Number($('creditAmount').value);
  const notes=$('creditNotes').value.trim();
  if(!batchId||!customer||!creditDate||!Number.isInteger(quantity)||quantity<1||!Number.isFinite(amount)||amount<=0){
-  msg('creditMsg','Choose a stock batch and enter a customer, date, whole crate quantity and valid amount.','error');return;
+  msg('creditMsg','Choose your available stock and enter a customer, date, whole crate quantity and valid amount.','error');return;
  }
  const batch=(liveStockRows||[]).find(r=>String(r.id)===String(batchId)&&!r.deleted_at);
- if(!batch){msg('creditMsg','The selected stock batch could not be found. Refresh your stock records and try again.','error');return;}
+ if(!batch){msg('creditMsg','The selected stock record could not be found. Refresh your stock records and try again.','error');return;}
  const available=Math.max(0,Number(batch.remaining_quantity||0));
  if(quantity>available){
-  msg('creditMsg',`Only ${available.toLocaleString()} physical crate(s) are available in this stock batch. The on-credit quantity was not saved.`,'error');return;
+  msg('creditMsg',`Only ${available.toLocaleString()} physical crate(s) are available. The on-credit quantity was not saved.`,'error');return;
  }
  button.disabled=true;
  const oldText=button.textContent;
