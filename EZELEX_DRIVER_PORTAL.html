@@ -100,6 +100,14 @@ th,td{padding:11px;border-bottom:1px solid #eee;text-align:left;font-size:14px}t
 .paymentCalendarDay.is-empty{visibility:hidden}
 .paymentCalendarDay.has-payment{background:#dcfae6;border:2px solid #16a34a;color:#14532d;font-weight:800;animation:paymentDateBlink 1.2s ease-in-out infinite}
 .paymentCalendarDay.is-selected{outline:3px solid #2879b8;outline-offset:1px}
+.paymentCalendarDay.is-monday.has-payment{background:#dcfae6;border:2px solid #16a34a;color:#14532d;min-height:76px}
+.paymentCalendarDay.is-week-paid{background:#ecfdf3;border-color:#86efac;color:#166534}
+.paymentCalendarDay.is-week-close{background:#fee2e2;border:2px solid #dc2626;color:#991b1b}
+.paymentCalendarNumber{font-weight:800}
+.paymentCalendarAmount{font-size:10px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
+.paymentCalendarStatus{font-size:10px;line-height:1.2;text-align:center}
+@media(max-width:520px){.paymentCalendarAmount,.paymentCalendarStatus{font-size:8px}}
+
 @keyframes paymentDateBlink{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,.08)}50%{box-shadow:0 0 0 4px rgba(22,163,74,.24)}}
 @media(prefers-reduced-motion:reduce){.paymentCalendarDay.has-payment{animation:none}}
 @media(max-width:520px){.paymentCalendarGrid{gap:4px}.paymentCalendarDay{min-height:54px;padding:5px 1px;font-size:.9rem}.paymentCalendarWeekday{font-size:.68rem}}
@@ -1612,7 +1620,7 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
   <section id="paymentHistory" class="section">
     <div class="panel">
       <h2>Payment History Calendar</h2>
-      <p>Dates are highlighted only when a payment is recorded in your contract payment ledger. Select a highlighted date to see its details.</p>
+      <p>Calendar weeks run Monday to Sunday. Every Admin-confirmed weekly or historical payment is shown on its contract week Monday, regardless of the submission or approval day.</p>
       <div class="toolbar" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0">
         <button type="button" class="secondary" id="paymentCalendarPrev">‹ Previous month</button>
         <strong id="paymentCalendarMonth" aria-live="polite" style="font-size:1.1rem;flex:1;text-align:center">Loading calendar…</strong>
@@ -2673,11 +2681,17 @@ function paymentCalendarNiceDate(iso) {
   const d = new Date(String(iso).slice(0, 10) + "T12:00:00");
   return d.toLocaleDateString("en-GB", {day:"numeric", month:"long", year:"numeric"});
 }
+function paymentCalendarMonday(iso) {
+  const d = new Date(String(iso || "").slice(0,10) + "T12:00:00Z");
+  if (!Number.isFinite(d.getTime())) return "";
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0,10);
+}
 async function loadDriverPaymentHistory() {
   const grid = $("paymentCalendarGrid");
   const msgBox = $("paymentCalendarMsg");
   if (!grid || !currentUser || !isDriverRole(profile?.role)) return;
-  if (msgBox) { msgBox.className = "msg"; msgBox.textContent = "Loading your payment history…"; }
+  if (msgBox) { msgBox.className = "msg"; msgBox.textContent = "Loading your confirmed weekly payments…"; }
   grid.innerHTML = "";
   try {
     const contractsResult = await db.from("tricycle_contracts").select("id,driver_user_id").eq("driver_user_id", currentUser.id);
@@ -2690,18 +2704,60 @@ async function loadDriverPaymentHistory() {
       if (msgBox) { msgBox.className = "msg"; msgBox.textContent = "No tricycle contract is linked to your driver account yet."; }
       return;
     }
-    const paymentsResult = await db.from("tricycle_contract_payments")
-      .select("id,contract_id,amount,payment_date,payment_method,reference,source_type,notes")
-      .in("contract_id", contractIds).order("payment_date", {ascending:true});
+    const [paymentsResult, reports] = await Promise.all([
+      db.from("tricycle_contract_payments")
+        .select("id,contract_id,amount,payment_date,created_at,payment_method,reference,source_type,notes")
+        .in("contract_id", contractIds).order("payment_date", {ascending:true}),
+      getDriverWeeklyReports("id,contract_id,week_start,week_end,payment_amount,status,submitted_at")
+    ]);
     if (paymentsResult.error) throw paymentsResult.error;
     const allowed = new Set(contractIds.map(String));
-    paymentCalendarRows = (paymentsResult.data || []).filter(p => allowed.has(String(p.contract_id)) && p.payment_date && Number(p.amount || 0) > 0);
+    const byContractWeek = new Map();
+    const getBucket = (contractId, monday) => {
+      const key = String(contractId) + "|" + monday;
+      if (!byContractWeek.has(key)) byContractWeek.set(key, {contract_id:contractId, monday, approvedReportAmount:0, ledgerAmount:0, historicalAmount:0, reportRows:[], ledgerRows:[]});
+      return byContractWeek.get(key);
+    };
+    // Only Admin-approved weekly reports count. Their contract week, not the
+    // submission or approval timestamp, determines the Monday calendar date.
+    (reports || []).filter(r => allowed.has(String(r.contract_id)) && String(r.status || "").trim().toLowerCase() === "approved")
+      .forEach(r => {
+        const monday = paymentCalendarMonday(r.week_start);
+        const amount = Math.max(0, Number(r.payment_amount || 0));
+        if (!monday || !amount) return;
+        const bucket = getBucket(r.contract_id, monday);
+        bucket.approvedReportAmount += amount;
+        bucket.reportRows.push({kind:"Approved weekly report", amount, reference:r.id || "", date:r.submitted_at || ""});
+      });
+    (paymentsResult.data || []).filter(p => allowed.has(String(p.contract_id)) && Number(p.amount || 0) > 0).forEach(p => {
+      const historical = driverHistoricalAllocationInfo(p);
+      const paymentDate = historical?.start || p.payment_date || p.created_at;
+      const monday = paymentCalendarMonday(paymentDate);
+      if (!monday) return;
+      const bucket = getBucket(p.contract_id, monday);
+      const amount = Math.max(0, Number(p.amount || 0));
+      if (historical) {
+        bucket.historicalAmount += amount;
+        bucket.ledgerRows.push({kind:"Historical payment", amount, reference:p.reference || p.notes || "", date:p.payment_date || p.created_at || ""});
+      } else if (!String(p.notes || "").toLowerCase().includes("historical excess credit")) {
+        bucket.ledgerAmount += amount;
+        bucket.ledgerRows.push({kind:p.payment_method || p.source_type || "Confirmed payment", amount, reference:p.reference || p.notes || "", date:p.payment_date || p.created_at || ""});
+      }
+    });
+    // A weekly report and its matching ledger entry can describe the same
+    // payment. Use the greater confirmed source, not their sum, then add any
+    // separately recorded historical allocation for that contract week.
+    paymentCalendarRows = [...byContractWeek.values()].map(b => ({
+      ...b,
+      amount: b.historicalAmount + Math.max(b.approvedReportAmount, b.ledgerAmount),
+      details: [...b.reportRows, ...b.ledgerRows]
+    })).filter(b => b.amount > 0);
     renderDriverPaymentCalendar();
     if (msgBox) {
       msgBox.className = paymentCalendarRows.length ? "msg success" : "msg";
       msgBox.textContent = paymentCalendarRows.length
-        ? "Green blinking dates indicate recorded payments."
-        : "No dated payments have been recorded for your linked contract yet.";
+        ? "Confirmed payments appear on the Monday of their contract week. Tuesday–Saturday show Paid; Sunday marks the week closing."
+        : "No Admin-confirmed payments have been recorded for your linked contract yet.";
     }
   } catch (error) {
     console.error("Driver payment history load failed:", error);
@@ -2715,56 +2771,68 @@ function renderDriverPaymentCalendar() {
   if (!grid) return;
   const year = paymentCalendarDate.getFullYear(), month = paymentCalendarDate.getMonth();
   if (monthLabel) monthLabel.textContent = paymentCalendarDate.toLocaleDateString("en-GB", {month:"long", year:"numeric"});
-  const inMonth = paymentCalendarRows.filter(p => String(p.payment_date || "").slice(0, 7) === String(year) + "-" + String(month + 1).padStart(2, "0"));
-  const byDate = new Map();
-  inMonth.forEach(p => {
-    const date = String(p.payment_date || "").slice(0, 10);
-    if (!date) return;
-    if (!byDate.has(date)) byDate.set(date, []);
-    byDate.get(date).push(p);
+  const byMonday = new Map();
+  paymentCalendarRows.forEach(row => {
+    const key = String(row.monday || "");
+    if (!key) return;
+    if (!byMonday.has(key)) byMonday.set(key, {amount:0, rows:[]});
+    const bucket = byMonday.get(key);
+    bucket.amount += Number(row.amount || 0);
+    bucket.rows.push(row);
   });
   const firstDay = new Date(year, month, 1).getDay();
+  const mondayOffset = (firstDay + 6) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   let markup = weekdays.map(d => '<div class="paymentCalendarWeekday" role="columnheader">' + d + '</div>').join("");
-  for (let i = 0; i < firstDay; i++) markup += '<div class="paymentCalendarDay is-empty" aria-hidden="true"></div>';
+  for (let i = 0; i < mondayOffset; i++) markup += '<div class="paymentCalendarDay is-empty" aria-hidden="true"></div>';
   for (let day = 1; day <= daysInMonth; day++) {
     const iso = paymentCalendarISO(year, month, day);
-    const rows = byDate.get(iso) || [];
+    const monday = paymentCalendarMonday(iso);
+    const dayOfWeek = (new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7;
+    const week = byMonday.get(monday);
+    const paid = !!week && week.amount > 0;
     const classes = ["paymentCalendarDay"];
-    if (rows.length) classes.push("has-payment");
+    if (dayOfWeek === 0) classes.push("is-monday");
+    if (dayOfWeek >= 1 && dayOfWeek <= 5 && paid) classes.push("is-week-paid");
+    if (dayOfWeek === 6) classes.push("is-week-close");
+    if (dayOfWeek === 0 && paid) classes.push("has-payment");
     if (iso === paymentCalendarSelectedDate) classes.push("is-selected");
-    // Show only the date number; never show a payment amount in the calendar cell.
-    const label = rows.length ? day + ", payment recorded" : String(day);
-    markup += '<button type="button" role="gridcell" class="' + classes.join(" ") + '" data-payment-date="' + iso + '" aria-label="' + label + '">' +
-      '<span>' + day + '</span></button>';
+    let content = '<span class="paymentCalendarNumber">' + day + '</span>';
+    if (dayOfWeek === 0 && paid) content += '<strong class="paymentCalendarAmount">' + paymentCalendarMoney(week.amount) + ' PAID</strong>';
+    else if (dayOfWeek >= 1 && dayOfWeek <= 5 && paid) content += '<strong class="paymentCalendarStatus">PAID</strong>';
+    else if (dayOfWeek === 6) content += '<strong class="paymentCalendarStatus">WEEK CLOSED</strong>';
+    const label = dayOfWeek === 0 && paid ? (day + ", " + paymentCalendarMoney(week.amount) + " paid") : dayOfWeek === 6 ? (day + ", week closing") : dayOfWeek >= 1 && paid ? (day + ", paid") : String(day);
+    markup += '<button type="button" role="gridcell" class="' + classes.join(" ") + '" data-payment-date="' + iso + '" aria-label="' + label + '">' + content + '</button>';
   }
   grid.innerHTML = markup;
   grid.querySelectorAll("[data-payment-date]").forEach(button => button.addEventListener("click", () => {
-    const iso = button.dataset.paymentDate;
-    if (!(byDate.get(iso) || []).length) return;
-    paymentCalendarSelectedDate = iso;
+    paymentCalendarSelectedDate = button.dataset.paymentDate;
     renderDriverPaymentCalendar();
-    renderDriverPaymentDayDetails(iso);
+    renderDriverPaymentDayDetails(paymentCalendarSelectedDate);
   }));
   if (paymentCalendarSelectedDate) renderDriverPaymentDayDetails(paymentCalendarSelectedDate);
   else {
     const title = $("paymentCalendarSelectedTitle"), details = $("paymentCalendarDayDetails");
-    if (title) title.textContent = "Select a highlighted date";
-    if (details) details.textContent = "Only dates with recorded payments are highlighted.";
+    if (title) title.textContent = "Select a day to view its contract week";
+    if (details) details.textContent = "Confirmed weekly payments are grouped under Monday.";
   }
 }
 function renderDriverPaymentDayDetails(iso) {
   const title = $("paymentCalendarSelectedTitle"), details = $("paymentCalendarDayDetails");
-  if (title) title.textContent = paymentCalendarNiceDate(iso);
-  const rows = paymentCalendarRows.filter(p => String(p.payment_date || "").slice(0, 10) === iso && Number(p.amount || 0) > 0);
+  const monday = paymentCalendarMonday(iso);
+  const weekEndDate = new Date(monday + "T12:00:00Z");
+  weekEndDate.setUTCDate(weekEndDate.getUTCDate() + 6);
+  const sunday = weekEndDate.toISOString().slice(0,10);
+  if (title) title.textContent = "Contract week: " + paymentCalendarNiceDate(monday) + " – " + paymentCalendarNiceDate(sunday);
   if (!details) return;
-  if (!rows.length) { details.textContent = "No recorded payments on this date."; return; }
+  const rows = paymentCalendarRows.filter(p => String(p.monday || "") === monday && Number(p.amount || 0) > 0);
+  if (!rows.length) { details.textContent = "No Admin-confirmed payment recorded for this contract week."; return; }
   const sum = rows.reduce((total, p) => total + Number(p.amount || 0), 0);
-  details.innerHTML = '<p><strong>Total for this date: ' + paymentCalendarMoney(sum) + '</strong></p>' +
-    '<div class="tablebox"><table style="min-width:0;width:100%"><thead><tr><th>Amount</th><th>Method</th><th>Reference / Notes</th></tr></thead><tbody>' +
-    rows.map(p => '<tr><td>' + paymentCalendarMoney(p.amount) + '</td><td>' + esc(p.payment_method || p.source_type || "Recorded payment") + '</td><td>' +
-      esc([p.reference, p.notes].filter(Boolean).join(" — ") || "—") + '</td></tr>').join("") +
+  const detailRows = rows.flatMap(p => p.details || []);
+  details.innerHTML = '<p><strong>Confirmed total for this week: ' + paymentCalendarMoney(sum) + ' PAID</strong></p>' +
+    '<div class="tablebox"><table style="min-width:0;width:100%"><thead><tr><th>Payment</th><th>Amount</th><th>Reference</th></tr></thead><tbody>' +
+    detailRows.map(p => '<tr><td>' + esc(p.kind || "Confirmed payment") + '</td><td>' + paymentCalendarMoney(p.amount) + '</td><td>' + esc(p.reference || "—") + '</td></tr>').join("") +
     '</tbody></table></div>';
 }
 $("paymentCalendarPrev")?.addEventListener("click", () => {
