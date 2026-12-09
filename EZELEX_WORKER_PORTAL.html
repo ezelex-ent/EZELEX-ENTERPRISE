@@ -3795,10 +3795,12 @@ async function loadCapitalOverview(){
   if(!currentUser){if(message)message.textContent="Sign in to view capital information.";return;}
   if(message)message.textContent="Refreshing capital balances…";
   try{
-    const [capitalRead]=await Promise.all([
-      db.from("worker_business_capital_public").select("id,original_capital").eq("id",1).maybeSingle(),
-      loadStock(),loadCredits()
-    ]);
+    // Refresh in sequence: loadCredits() refreshes the credit cache and then calls
+    // loadStock(). Running both loaders concurrently caused stale stock/credit
+    // snapshots to overwrite one another and could inflate the remaining-stock value.
+    const capitalRead=await db.from("worker_business_capital_public")
+      .select("id,original_capital").eq("id",1).maybeSingle();
+    await loadCredits();
     if(capitalRead.error){
       set("coOriginal","Unavailable");
       set("coSold","Unavailable");
@@ -3847,15 +3849,22 @@ async function loadCapitalOverview(){
       }
     }
     let remainingValue=0;
+    let physicalCrates=0;
     for(const r of rows){
       const unit=Math.max(0,Number(r.cost_per_unit||0));
       const total=Math.max(0,Number(r.total_quantity||0));
       const sold=Math.max(0,Number(r.sold_quantity||0));
       const damage=Math.max(0,Number(r.damage_quantity||0));
       const loss=Math.max(0,Number(r.loss_quantity||0));
-      const physical=Math.max(0,Number(r.remaining_quantity??(total-sold-damage-loss)));
+      // Recalculate from the batch movements instead of trusting the stored
+      // remaining_quantity/remaining_value cache. The saved field can be stale
+      // after credit or carry-forward updates (the source of inflated balances).
+      const credit=window.EZELEXAccounting.creditForBatch(r.id,credits).units;
+      const physical=Math.max(0,total-sold-damage-loss-credit);
+      physicalCrates+=physical;
       remainingValue+=physical*unit;
     }
+    remainingValue=money(remainingValue);
     // Credit receivables and historic damage/loss remain business-wide even
     // after a batch's remaining stock has moved into a carry-forward record.
     const creditValue=[...unpaidCostByBatch.values()].reduce((n,v)=>n+v,0);
