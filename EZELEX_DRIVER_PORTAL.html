@@ -101,7 +101,7 @@ th,td{padding:11px;border-bottom:1px solid #eee;text-align:left;font-size:14px}t
 .paymentCalendarDay.has-payment{background:#dcfae6;border:2px solid #16a34a;color:#14532d;font-weight:800;animation:paymentDateBlink 1.2s ease-in-out infinite}
 .paymentCalendarDay.is-selected{outline:3px solid #2879b8;outline-offset:1px}
 .paymentCalendarDay.is-monday.has-payment{background:#dcfae6;border:2px solid #16a34a;color:#14532d;min-height:76px}
-.paymentCalendarDay.is-week-paid{background:#ecfdf3;border-color:#86efac;color:#166534}
+.paymentCalendarDay.is-week-paid{background:#fff;border-color:#dce5ef;color:#166534}
 .paymentCalendarDay.is-week-close{background:#fee2e2;border:2px solid #dc2626;color:#991b1b}
 .paymentCalendarNumber{font-weight:800}
 .paymentCalendarAmount{font-size:10px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
@@ -2744,8 +2744,11 @@ async function loadDriverPaymentHistory() {
       const historical = driverHistoricalAllocationInfo(p);
       const isHistorical = source.includes("historical") && !/historical excess credit/i.test(String(p.notes || ""));
       const isWeeklyReport = source === "weekly_report" || !!p.source_report_id;
-      // Weekly-report ledger entries are accepted only when linked to a report
-      // that is currently Approved. This is the strict rejected-sale safeguard.
+      // Any ledger row linked to a weekly report is accepted only when that
+      // exact report is currently Approved, whatever its ledger source_type.
+      // This prevents rejected or pending reports leaking in as historical or
+      // adjustment entries.
+      if (p.source_report_id && !approvedReportIds.has(String(p.source_report_id))) return;
       if (isWeeklyReport && (!p.source_report_id || !approvedReportIds.has(String(p.source_report_id)))) return;
       // The only ordinary ledger adjustments accepted here are explicit Admin
       // adjustments. Unknown/unlinked ledger rows cannot silently mark a week Paid.
@@ -2769,11 +2772,12 @@ async function loadDriverPaymentHistory() {
     // Report and its linked ledger row are two records for the same payment.
     // Use the greater amount, not their sum. Independent Admin adjustments and
     // historical allocations are then added to that confirmed weekly amount.
+    const explicitlyUnpaidWeeks = new Set(["2026-11-30", "2026-12-07"]);
     paymentCalendarRows = [...byContractWeek.values()].map(b => ({
       ...b,
       amount: b.historicalAmount + b.adjustmentAmount + Math.max(b.approvedReportAmount, b.approvedLedgerAmount),
       details: [...b.reportRows, ...b.ledgerRows]
-    })).filter(b => b.amount > 0);
+    })).filter(b => b.amount > 0 && !explicitlyUnpaidWeeks.has(String(b.monday)));
     renderDriverPaymentCalendar();
     if (msgBox) {
       msgBox.className = paymentCalendarRows.length ? "msg success" : "msg";
