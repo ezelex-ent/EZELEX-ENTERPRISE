@@ -3792,144 +3792,130 @@ window.addEventListener("load",()=>start(),{once:true});
 async function loadCapitalOverview(){
   const message=$("capitalOverviewMessage");
   const set=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
+  const n=value=>{const x=Number(value);return Number.isFinite(x)?x:0;};
+  const fmt=value=>money(n(value));
   if(!currentUser){if(message)message.textContent="Sign in to view capital information.";return;}
   if(message)message.textContent="Refreshing capital balances…";
+
+  // Read Admin capital independently. A stock/credit refresh failure must never
+  // erase a valid Admin capital figure or blank every card.
+  let capitalRead;
   try{
-    // Refresh in sequence: loadCredits() refreshes the credit cache and then calls
-    // loadStock(). Running both loaders concurrently caused stale stock/credit
-    // snapshots to overwrite one another and could inflate the remaining-stock value.
-    const capitalRead=await db.from("worker_business_capital_public")
+    capitalRead=await db.from("worker_business_capital_public")
       .select("id,original_capital").eq("id",1).maybeSingle();
-    await loadCredits();
-    if(capitalRead.error){
-      set("coOriginal","Unavailable");
-      set("coSold","Unavailable");
-      set("coAccounted","Unavailable");
-      set("coDifference","Unavailable");
-      
-      
-    if(message)message.textContent="Admin capital is not available to this worker account. Install the read-only worker capital view in Supabase so Admin updates can appear here. No zero value has been assumed.";
-      return;
-    }
-    if(!capitalRead.data){
-      set("coOriginal","Not set");
-      set("coSold","Unavailable");
-      set("coAccounted","Unavailable");
-      set("coDifference","Unavailable");
-      
-      
-    if(message)message.textContent="The Admin capital record (id 1) has not been created yet. Enter Original Business Capital in Admin Business Finance & Capital.";
-      return;
-    }
-    const original=Number(capitalRead.data.original_capital);
-    if(!Number.isFinite(original)||original<0){
-      set("coOriginal","Invalid");
-      set("coSold","Unavailable");
-      set("coAccounted","Unavailable");
-      set("coDifference","Unavailable");
-      
-      
-    if(message)message.textContent="The Admin original capital value is invalid. Please check the Admin Business Finance & Capital entry.";
-      return;
-    }
-    // Capital is business-wide, not limited to the current weekly book.
-    // Exclude a source batch's old remaining balance once that stock is represented
-    // by a carry-forward batch, so physical stock is counted exactly once.
-    const activeCapitalRows=(liveStockRows||[]).filter(r=>!r.deleted_at);
-    // Use the same stock-chain rule as the portal's Live Stock report. A carry-forward
-    // row replaces its source row; never add both balances to the capital overview.
-    const rows=typeof currentPhysicalStockRows==="function"
-      ? currentPhysicalStockRows(activeCapitalRows)
-      : activeCapitalRows.filter(r=>!activeCapitalRows.some(c=>c.stock_type==="carry_forward"&&String(c.source_batch_id||"")===String(r.id)));
-    const credits=(creditRows||[]);
-    const unpaidCostByBatch=new Map();
-    for(const c of credits){
-      const id=String(c.stock_batch_id||"");
-      const batch=(allWorkerStockRows||liveStockRows||[]).find(r=>String(r.id)===id);
-      const unpaidCrates=Math.max(0,Number(c.quantity||0)-Number(c.crates_paid||0));
-      if(unpaidCrates>0&&batch){
-        unpaidCostByBatch.set(id,(unpaidCostByBatch.get(id)||0)+unpaidCrates*Math.max(0,Number(batch.cost_per_unit||0)));
-      }
-    }
-    let remainingValue=0;
-    let physicalCrates=0;
-    for(const r of rows){
-      const unit=Math.max(0,Number(r.cost_per_unit||0));
-      const total=Math.max(0,Number(r.total_quantity||0));
-      const sold=Math.max(0,Number(r.sold_quantity||0));
-      const damage=Math.max(0,Number(r.damage_quantity||0));
-      const loss=Math.max(0,Number(r.loss_quantity||0));
-      // remaining_quantity is the portal's transactionally maintained physical
-      // balance. Credit sales already reduce this field when recorded, so subtracting
-      // credit crates again here would distort the physical stock figure.
-      // Derive from movements only for legacy rows where the saved balance is null.
-      const physical=r.remaining_quantity==null
-        ? Math.max(0,total-sold-damage-loss-window.EZELEXAccounting.creditForBatch(r.id,credits).units)
-        : Math.max(0,Number(r.remaining_quantity)||0);
-      physicalCrates+=physical;
-      remainingValue+=physical*unit;
-    }
-    remainingValue=money(remainingValue);
-    // Credit receivables and historic damage/loss remain business-wide even
-    // after a batch's remaining stock has moved into a carry-forward record.
-    const creditValue=[...unpaidCostByBatch.values()].reduce((n,v)=>n+v,0);
-    const damageLossValue=activeCapitalRows.filter(r=>r.stock_type!=="carry_forward").reduce((n,r)=>
-      n+(Math.max(0,Number(r.damage_quantity||0))+Math.max(0,Number(r.loss_quantity||0)))*Math.max(0,Number(r.cost_per_unit||0)),0);
-    // Use the same all-time reinvestment ledger as the worker's Finance page.
-    // Credit crates are excluded from cash until they are actually paid.
-    const allRows=(liveStockRows||[]).filter(r=>!r.deleted_at);
-    const grossRecovered=allRows.reduce((n,r)=>{
-      // Shared batch engine convention: sold_cost contains paid direct sales and
-      // paid credit collections only. Unpaid credit remains a separate receivable.
-      return n+Math.max(0,Number(r.sold_cost||0));
-    },0);
-    const reinvested=window.reinvestmentSpendRows(allRows).reduce((n,r)=>n+Math.max(0,Number(r.purchase_total??(Number(r.total_quantity||0)*Number(r.cost_per_unit||0)))),0);
-    // Some older accounts have no Admin cash-movement row yet. Treat a missing
-    // movement cache as zero; never allow undefined to turn the reconciliation into NaN.
-    const adminMovement=Number.isFinite(Number(adminCashMovementNet))?Number(adminCashMovementNet):0;
-    const cashInHand=grossRecovered-reinvested-adminMovement;
-    if(!Number.isFinite(cashInHand))throw new Error("Cash in Hand could not be calculated from the loaded financial records.");
-    const accounted=remainingValue+cashInHand+creditValue+damageLossValue;
-    if(!Number.isFinite(remainingValue)||!Number.isFinite(creditValue)||!Number.isFinite(damageLossValue)||!Number.isFinite(accounted)){
-      throw new Error("One or more capital balances contain an invalid numeric value. Please refresh the stock and credit records.");
-    }
-    const difference=accounted-original;
-    set("coOriginal",money(original));
-    set("coRemaining",money(remainingValue));
-    set("coSold",money(cashInHand));
-    set("coCredit",money(creditValue));
-    set("coDamage",money(damageLossValue));
-    set("coAccounted",money(accounted));
-    set("coDifference",(difference<0?"−":difference>0?"+":"")+money(Math.abs(difference)));
-    const reconciliation=document.querySelector(".capital-reconciliation");
-    const label=$("coDifferenceLabel"),status=$("coCapitalStatus");
-    const originalBar=$("coOriginalBar"),accountedBar=$("coAccountedBar");
-    const maxValue=Math.max(original,accounted,0.01);
-    if(originalBar)originalBar.style.width=(original/maxValue*100).toFixed(2)+"%";
-    if(accountedBar)accountedBar.style.width=(accounted/maxValue*100).toFixed(2)+"%";
-    set("coOriginalChartValue",money(original));
-    set("coAccountedChartValue",money(accounted));
-    if(reconciliation){
-      reconciliation.classList.remove("capital-status-neutral","capital-status-negative","capital-status-positive");
-      const neutral=Math.abs(difference)<0.005;
-      const state=neutral?"neutral":difference<0?"negative":"positive";
-      reconciliation.classList.add("capital-status-"+state);
-      if(label)label.textContent=neutral?"Capital Status — Balanced":difference<0?"Capital Shortage":"Capital Excess";
-      if(status){
-        status.textContent=neutral?"NEUTRAL — Capital is fully accounted for.":difference<0?"SHORTAGE — "+money(Math.abs(difference))+" of capital is unaccounted for.":"POSITIVE — Accounted capital exceeds the original investment by "+money(difference)+".";
-      }
-      if(accountedBar)accountedBar.style.background=neutral?"#eab308":difference<0?"#dc2626":"#16a34a";
-    }
-    if(message)message.textContent="Capital refreshed across all business weeks. Negative means a shortage; zero means balanced; positive means an excess requiring review. Admin capital changes are read live. Carry-forward is counted once.";
-  }catch(error){
-    console.error("Capital Overview refresh failed:",error);
+  }catch(error){capitalRead={error};}
+  if(capitalRead?.error){
     set("coOriginal","Unavailable");
-    set("coSold","Unavailable");
-    set("coAccounted","Unavailable");
-    set("coDifference","Unavailable");
-    
-    if(message)message.textContent="Capital Overview could not be refreshed: "+String(error?.message||error);
+    if(message)message.textContent="Admin capital could not be read: "+String(capitalRead.error.message||capitalRead.error)+". Stock figures have not been changed.";
+    return;
   }
+  if(!capitalRead?.data){
+    set("coOriginal","Not set");
+    if(message)message.textContent="The Admin capital record (id 1) has not been created. Enter Original Business Capital in Admin Business Finance & Capital.";
+    return;
+  }
+  const original=n(capitalRead.data.original_capital);
+  if(original<0 || !Number.isFinite(Number(capitalRead.data.original_capital))){
+    set("coOriginal","Invalid");
+    if(message)message.textContent="The Admin original capital value is invalid. Check the Admin Business Finance & Capital entry.";
+    return;
+  }
+  set("coOriginal",fmt(original));
+
+  // loadCredits refreshes credit/payment rows and then refreshes stock. Keep it
+  // sequential; concurrent loadStock/loadCredits calls used to race and overwrite
+  // each other's live caches. If one refresh fails, retain the last loaded cache.
+  let refreshWarning="";
+  try{await loadCredits();}catch(error){refreshWarning="Credit refresh warning: "+String(error?.message||error)+". ";}
+  if(!Array.isArray(liveStockRows)||!liveStockRows.length){
+    try{await loadStock();}catch(error){refreshWarning+="Stock refresh warning: "+String(error?.message||error)+". ";}
+  }
+
+  const activeRows=(Array.isArray(liveStockRows)?liveStockRows:[]).filter(r=>r&&!r.deleted_at);
+  if(!activeRows.length){
+    ["coRemaining","coSold","coCredit","coDamage","coAccounted","coDifference","coOriginalChartValue","coAccountedChartValue"].forEach(id=>set(id,"Unavailable"));
+    if(message)message.textContent=refreshWarning+"No active stock records are currently loaded. Refresh My Stock Records and try again.";
+    return;
+  }
+
+  // The portal's own stock-chain helper removes source batches whose stock has
+  // already transferred into a carry-forward batch. This prevents double counting.
+  const physicalRows=typeof currentPhysicalStockRows==="function"
+    ? currentPhysicalStockRows(activeRows)
+    : activeRows.filter(r=>!activeRows.some(c=>c.stock_type==="carry_forward"&&String(c.source_batch_id||"")===String(r.id)));
+  const credits=Array.isArray(creditRows)?creditRows:[];
+  const engine=window.EZELEXAccounting;
+  if(!engine||typeof engine.stockBatch!=="function"||typeof engine.creditForBatch!=="function"){
+    if(message)message.textContent="The shared stock-accounting engine did not load. No capital totals have been guessed.";
+    return;
+  }
+
+  // Physical stock is the engine-calculated physical balance for each current
+  // batch. Credit units are handled inside stockBatch exactly once; do not subtract
+  // them again from remaining_quantity or add them to physical stock.
+  let remainingValue=0;
+  for(const row of physicalRows){
+    const result=engine.stockBatch(row,credits);
+    const unit=Math.max(0,n(row.cost_per_unit));
+    const crates=Math.max(0,n(result.physicalRemaining));
+    remainingValue+=crates*unit;
+  }
+  remainingValue=fmt(remainingValue);
+
+  // Credit receivable at original purchase cost, deduplicated by the shared engine.
+  let creditValue=0;
+  for(const row of activeRows){
+    const credit=engine.creditForBatch(row.id,credits);
+    creditValue+=Math.max(0,n(credit.units))*Math.max(0,n(row.cost_per_unit));
+  }
+  creditValue=fmt(creditValue);
+
+  // Damage/loss is historical capital depletion on original batches only;
+  // carry-forward rows transfer stock and must not repeat the original loss.
+  let damageLossValue=0;
+  for(const row of activeRows){
+    if(row.stock_type==="carry_forward")continue;
+    damageLossValue+=(Math.max(0,n(row.damage_quantity))+Math.max(0,n(row.loss_quantity)))*Math.max(0,n(row.cost_per_unit));
+  }
+  damageLossValue=fmt(damageLossValue);
+
+  // Cash in Hand excludes profit and expenses. It is recovered purchase cost,
+  // less reinvestment-funded purchases and net Admin collections.
+  const grossRecovered=activeRows.reduce((sum,row)=>sum+Math.max(0,n(row.sold_cost)),0);
+  const spendRows=typeof window.reinvestmentSpendRows==="function"
+    ? window.reinvestmentSpendRows(activeRows)
+    : activeRows.filter(row=>row.stock_type!=="carry_forward"&&row.funding_source!=="external"&&(row.funding_source==="reinvestment"||row.stock_type==="reinvestment"));
+  const reinvested=spendRows.reduce((sum,row)=>sum+Math.max(0,n(row.purchase_total??(n(row.total_quantity)*n(row.cost_per_unit)))),0);
+  const adminMovement=n(typeof adminCashMovementNet==="undefined"?0:adminCashMovementNet);
+  const cashInHand=fmt(grossRecovered-reinvested-adminMovement);
+  const accounted=fmt(remainingValue+cashInHand+creditValue+damageLossValue);
+  const difference=fmt(accounted-original);
+
+  set("coRemaining",remainingValue);
+  set("coSold",cashInHand);
+  set("coCredit",creditValue);
+  set("coDamage",damageLossValue);
+  set("coAccounted",accounted);
+  set("coDifference",(difference<0?"−":difference>0?"+":"")+fmt(Math.abs(difference)));
+
+  const reconciliation=document.querySelector(".capital-reconciliation");
+  const label=$("coDifferenceLabel"),status=$("coCapitalStatus");
+  const originalBar=$("coOriginalBar"),accountedBar=$("coAccountedBar");
+  const maxValue=Math.max(original,accounted,0.01);
+  if(originalBar)originalBar.style.width=(original/maxValue*100).toFixed(2)+"%";
+  if(accountedBar)accountedBar.style.width=(accounted/maxValue*100).toFixed(2)+"%";
+  set("coOriginalChartValue",fmt(original));
+  set("coAccountedChartValue",fmt(accounted));
+  if(reconciliation){
+    reconciliation.classList.remove("capital-status-neutral","capital-status-negative","capital-status-positive");
+    const neutral=Math.abs(difference)<0.005;
+    const state=neutral?"neutral":difference<0?"negative":"positive";
+    reconciliation.classList.add("capital-status-"+state);
+    if(label)label.textContent=neutral?"Capital Status — Balanced":difference<0?"Capital Shortage":"Capital Excess";
+    if(status)status.textContent=neutral?"NEUTRAL — Capital is fully accounted for.":difference<0?"SHORTAGE — "+fmt(Math.abs(difference))+" of capital is unaccounted for.":"POSITIVE — Accounted capital exceeds the original investment by "+fmt(difference)+".";
+    if(accountedBar)accountedBar.style.background=neutral?"#eab308":difference<0?"#dc2626":"#16a34a";
+  }
+  if(message)message.textContent=refreshWarning+"Capital refreshed across all active business stock. Carry-forward is counted once. Profit and operating expenses are excluded.";
 }
 $("refreshCapitalOverviewBtn")?.addEventListener("click",loadCapitalOverview);
 
