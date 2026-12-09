@@ -3088,14 +3088,27 @@ $("driverWeeklyReportForm")?.addEventListener("submit",async event=>{
       delete retryPayload.driver_user_id;
       delete retryPayload.week_start;
       delete retryPayload.week_end;
+      // Do not request a single returned row from UPDATE: PostgREST can
+      // return zero visible rows under RLS, which causes PGRST116
+      // ("Cannot coerce the result to a single JSON object") even though the
+      // update request itself was accepted. Verify the resulting status with
+      // a separate read instead.
       const updated=await db.from("tricycle_weekly_reports")
         .update(retryPayload)
         .eq("id",existing.data.id)
-        .eq("contract_id",owned[0].id)
-        .select("id")
-        .single();
+        .eq("contract_id",owned[0].id);
       if(updated.error)throw new Error(updated.error.message);
-      saved=updated;
+
+      const verified=await db.from("tricycle_weekly_reports")
+        .select("id,status")
+        .eq("id",existing.data.id)
+        .eq("contract_id",owned[0].id)
+        .maybeSingle();
+      if(verified.error)throw new Error(verified.error.message);
+      if(!verified.data||String(verified.data.status||"").trim().toLowerCase()!=="pending"){
+        throw new Error("The rejected report was found, but your account is not permitted to resubmit it. Please ask Admin to enable the driver resubmission policy in Supabase.");
+      }
+      saved={data:verified.data,error:null};
     }else{
       const statusLabel=previousStatus==="approved"?"already approved":"awaiting admin review";
       throw new Error("A report for this contract and week is "+statusLabel+". Only a rejected report can be resubmitted.");
