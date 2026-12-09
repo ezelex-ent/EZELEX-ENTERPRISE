@@ -2919,7 +2919,8 @@ function driverAdminCompatibleOverdueRows(contracts,reports,payments,gh){
     if(hasHistoricalAllocation){wsDate.setUTCDate(wsDate.getUTCDate()+7);continue;}
     const historicalDatePaid=0;
     const adjustmentPaid=weekLedger.filter(p=>String(p.source_type||'').toLowerCase()==='adjustment').reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
-    const approvedReportRows=weekReports.filter(r=>String(r.status||'').toLowerCase()==='approved');
+    // Strict approval gate: rejected, pending and resubmitted reports never count as paid.
+     const approvedReportRows=weekReports.filter(r=>String(r.status||'').trim().toLowerCase()==='approved');
     const approvedReport=approvedReportRows.reduce((n,r)=>n+Math.max(0,Number(r.payment_amount||0)),0);
     const approvedReportIds=new Set(approvedReportRows.map(r=>String(r.id)));
     const approvedLedgerPaid=weekLedger.filter(p=>String(p.source_type||'').toLowerCase()==='weekly_report'&&p.source_report_id&&approvedReportIds.has(String(p.source_report_id))).reduce((n,p)=>n+Math.max(0,Number(p.amount||0)),0);
@@ -3058,11 +3059,51 @@ $("driverWeeklyReportForm")?.addEventListener("submit",async event=>{
  const btn=$("submitDriverWeeklyReport");btn.disabled=true;
  const payload={contract_id:owned[0].id,driver_user_id:currentUser.id,week_start:weekStart,week_end:weekEnd,sales_reported:sales,payment_amount:payment,shortage_amount:shortage,payment_reference:$("driverReportReference").value.trim()||null,driver_notes:$("driverReportNotes").value.trim()||null,status:"pending",submitted_at:new Date().toISOString()};
  try{
-  const existing=await db.from("tricycle_weekly_reports").select("id,status").eq("driver_user_id",currentUser.id).eq("contract_id",owned[0].id).eq("week_start",weekStart).eq("week_end",weekEnd).maybeSingle();
+  const existing=await db.from("tricycle_weekly_reports").select("*").eq("driver_user_id",currentUser.id).eq("contract_id",owned[0].id).eq("week_start",weekStart).eq("week_end",weekEnd).maybeSingle();
   if(existing.error)throw new Error(existing.error.message);
-  if(existing.data)throw new Error("A report already exists for this contract and week. Please contact admin if it needs correction.");
-  const saved=await db.from("tricycle_weekly_reports").insert(payload).select("id").single();
-  if(saved.error)throw new Error(saved.error.message);
+
+  let saved;
+  if(existing.data){
+    const previousStatus=String(existing.data.status||"").trim().toLowerCase();
+    if(["rejected","declined"].includes(previousStatus)){
+      // A rejected week may be corrected and resubmitted. Reuse the same
+      // contract/week report row so the database's one-report-per-week
+      // uniqueness rule is respected. It returns to pending, never approved.
+      const retryPayload={
+        sales_reported:sales,
+        payment_amount:payment,
+        shortage_amount:shortage,
+        payment_reference:$("driverReportReference").value.trim()||null,
+        driver_notes:$("driverReportNotes").value.trim()||null,
+        status:"pending",
+        submitted_at:new Date().toISOString()
+      };
+      // Clear rejection/review metadata only when those columns exist on this
+      // project's report row; do not assume optional schema fields.
+      ["rejection_reason","admin_response","reviewed_at","reviewed_by"].forEach(key=>{
+        if(Object.prototype.hasOwnProperty.call(existing.data,key))retryPayload[key]=null;
+      });
+      // Only send columns known to be part of the weekly report workflow.
+      delete retryPayload.contract_id;
+      delete retryPayload.driver_user_id;
+      delete retryPayload.week_start;
+      delete retryPayload.week_end;
+      const updated=await db.from("tricycle_weekly_reports")
+        .update(retryPayload)
+        .eq("id",existing.data.id)
+        .eq("contract_id",owned[0].id)
+        .select("id")
+        .single();
+      if(updated.error)throw new Error(updated.error.message);
+      saved=updated;
+    }else{
+      const statusLabel=previousStatus==="approved"?"already approved":"awaiting admin review";
+      throw new Error("A report for this contract and week is "+statusLabel+". Only a rejected report can be resubmitted.");
+    }
+  }else{
+    saved=await db.from("tricycle_weekly_reports").insert(payload).select("id").single();
+    if(saved.error)throw new Error(saved.error.message);
+  }
 
   // Notify admin immediately after the report is safely saved. A notification failure
   // must not undo the report or falsely claim that an email was delivered.
