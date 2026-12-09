@@ -3793,7 +3793,12 @@ async function loadCapitalOverview(){
   const message=$("capitalOverviewMessage");
   const set=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
   const n=value=>{const x=Number(value);return Number.isFinite(x)?x:0;};
-  const fmt=value=>money(n(value));
+  // Keep every accounting value numeric until the final display step.
+  // The portal-level money() helper returns a formatted GH₵ string; using it
+  // inside arithmetic converted totals into strings and caused reconciliation
+  // to collapse to GH₵0.00.
+  const fmt=value=>Math.round((n(value)+Number.EPSILON)*100)/100;
+  const display=value=>money(fmt(value));
   if(!currentUser){if(message)message.textContent="Sign in to view capital information.";return;}
   if(message)message.textContent="Refreshing capital balances…";
 
@@ -3820,7 +3825,7 @@ async function loadCapitalOverview(){
     if(message)message.textContent="The Admin original capital value is invalid. Check the Admin Business Finance & Capital entry.";
     return;
   }
-  set("coOriginal",fmt(original));
+  set("coOriginal",display(original));
 
   // loadCredits refreshes credit/payment rows and then refreshes stock. Keep it
   // sequential; concurrent loadStock/loadCredits calls used to race and overwrite
@@ -3891,12 +3896,12 @@ async function loadCapitalOverview(){
   const accounted=fmt(remainingValue+cashInHand+creditValue+damageLossValue);
   const difference=fmt(accounted-original);
 
-  set("coRemaining",remainingValue);
-  set("coSold",cashInHand);
-  set("coCredit",creditValue);
-  set("coDamage",damageLossValue);
-  set("coAccounted",accounted);
-  set("coDifference",(difference<0?"−":difference>0?"+":"")+fmt(Math.abs(difference)));
+  set("coRemaining",display(remainingValue));
+  set("coSold",display(cashInHand));
+  set("coCredit",display(creditValue));
+  set("coDamage",display(damageLossValue));
+  set("coAccounted",display(accounted));
+  set("coDifference",(difference<0?"−":difference>0?"+":"")+display(Math.abs(difference)));
 
   const reconciliation=document.querySelector(".capital-reconciliation");
   const label=$("coDifferenceLabel"),status=$("coCapitalStatus");
@@ -3904,15 +3909,15 @@ async function loadCapitalOverview(){
   const maxValue=Math.max(original,accounted,0.01);
   if(originalBar)originalBar.style.width=(original/maxValue*100).toFixed(2)+"%";
   if(accountedBar)accountedBar.style.width=(accounted/maxValue*100).toFixed(2)+"%";
-  set("coOriginalChartValue",fmt(original));
-  set("coAccountedChartValue",fmt(accounted));
+  set("coOriginalChartValue",display(original));
+  set("coAccountedChartValue",display(accounted));
   if(reconciliation){
     reconciliation.classList.remove("capital-status-neutral","capital-status-negative","capital-status-positive");
     const neutral=Math.abs(difference)<0.005;
     const state=neutral?"neutral":difference<0?"negative":"positive";
     reconciliation.classList.add("capital-status-"+state);
     if(label)label.textContent=neutral?"Capital Status — Balanced":difference<0?"Capital Shortage":"Capital Excess";
-    if(status)status.textContent=neutral?"NEUTRAL — Capital is fully accounted for.":difference<0?"SHORTAGE — "+fmt(Math.abs(difference))+" of capital is unaccounted for.":"POSITIVE — Accounted capital exceeds the original investment by "+fmt(difference)+".";
+    if(status)status.textContent=neutral?"NEUTRAL — Capital is fully accounted for.":difference<0?"SHORTAGE — "+display(Math.abs(difference))+" of capital is unaccounted for.":"POSITIVE — Accounted capital exceeds the original investment by "+display(difference)+".";
     if(accountedBar)accountedBar.style.background=neutral?"#eab308":difference<0?"#dc2626":"#16a34a";
   }
   if(message)message.textContent=refreshWarning+"Capital refreshed across all active business stock. Carry-forward is counted once. Profit and operating expenses are excluded.";
