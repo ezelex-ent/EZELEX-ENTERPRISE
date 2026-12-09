@@ -1631,7 +1631,14 @@ html[data-ez-theme="dark"] .ez-session-billboard{background:linear-gradient(125d
     <div class="panel">
       <h2>Approval/Reject History</h2>
       <p>All weekly payment reports you submitted appear here. Pending reports have not been approved; only admin-approved reports count toward Paid and reduce your outstanding contract balance. Rejected reports do not add to Paid or Owing.</p>
-      <div class="toolbar" style="display:flex;flex-wrap:wrap;gap:10px;margin:14px 0">
+      <div class="toolbar" style="display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;align-items:center">
+        <label for="approvalHistoryStatusFilter" style="font-weight:700">View status</label>
+        <select id="approvalHistoryStatusFilter" aria-label="Filter approval history by status" style="min-width:180px">
+          <option value="all">All reports</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="pending">Pending</option>
+        </select>
         <button type="button" class="primary" id="refreshApprovalHistory">Refresh History</button>
       </div>
       <div id="approvalHistoryMsg" aria-live="polite"></div>
@@ -2132,7 +2139,7 @@ async function loadProfile(user){
   setText("workerStatus",isDriverRole(data.role)?"Active":(data.active?"Active":"Inactive"));
   setValue("saleDate",today());
   setValue("stockDate",today());
-  if($("driverReportWeekStart")){const monday=mondayISO(today());setValue("driverReportWeekStart",monday);setValue("driverReportWeekEnd",sundayISO(monday));}
+  if($("driverReportWeekStart")){driverSetReportWeekToLatestCompleted();}
   if($("creditDate"))setValue("creditDate",today());
 
   setText("dashEmail",user.email||"—");
@@ -2782,13 +2789,19 @@ async function loadDriverWeeklyReports(){
 async function loadDriverApprovalHistory(){
  const body=$("approvalHistoryBody"),box=$("approvalHistoryMsg");if(!body||!currentUser)return;
  body.innerHTML='<tr><td colspan="7">Loading your approval history…</td></tr>';if(box)box.textContent='';
- const r=await db.from("tricycle_weekly_reports").select("id,driver_user_id,contract_id,week_start,week_end,sales_reported,payment_amount,shortage_amount,status,rejection_reason,driver_notes,submitted_at").eq("driver_user_id",currentUser.id).order("submitted_at",{ascending:false});
+ // Reports recorded by Admin on behalf of this driver are included because the
+ // Admin workflow must save the driver's user id in driver_user_id.
+ const r=await db.from("tricycle_weekly_reports").select("*").eq("driver_user_id",currentUser.id).order("submitted_at",{ascending:false});
  if(r.error){body.innerHTML='<tr><td colspan="7">Could not load history: '+esc(r.error.message)+'</td></tr>';if(box)box.textContent='Please try Refresh History or contact admin.';return;}
  const rows=(r.data||[]).filter(x=>String(x.driver_user_id)===String(currentUser.id));
- const statusInfo=x=>{const s=String(x.status||'pending').trim().toLowerCase();if(s==='approved')return {label:'Approved',cls:'approved'};if(['rejected','declined'].includes(s))return {label:'Rejected',cls:'rejected'};if(['pending','submitted','awaiting_review','awaiting review','pending_review'].includes(s))return {label:'Pending',cls:'pending'};return {label:String(x.status||'Pending'),cls:'pending'};};
- body.innerHTML=rows.length?rows.map(x=>{const st=statusInfo(x);return '<tr><td>'+esc(dateOnly(x.week_start))+' – '+esc(dateOnly(x.week_end))+'</td><td>'+money(x.sales_reported)+'</td><td>'+money(x.payment_amount)+'</td><td>'+money(x.shortage_amount)+'</td><td><span class="approval-status '+st.cls+'">'+esc(st.label)+'</span></td><td>'+esc(x.rejection_reason||'—')+'</td><td>'+esc(dateOnly(x.submitted_at))+'</td></tr>';}).join(''):'<tr><td colspan="7">No payment reports submitted yet.</td></tr>';
+ const statusInfo=x=>{const s=String(x.status||'pending').trim().toLowerCase();if(s==='approved')return {key:'approved',label:'Approved',cls:'approved'};if(['rejected','declined'].includes(s))return {key:'rejected',label:'Rejected',cls:'rejected'};if(['pending','submitted','awaiting_review','awaiting review','pending_review'].includes(s))return {key:'pending',label:'Pending',cls:'pending'};return {key:'pending',label:String(x.status||'Pending'),cls:'pending'};};
+ const filter=$("approvalHistoryStatusFilter")?.value||'all';
+ const shown=rows.filter(x=>filter==='all'||statusInfo(x).key===filter);
+ body.innerHTML=shown.length?shown.map(x=>{const st=statusInfo(x);const adminRecorded=!!(x.admin_recorded||x.recorded_by_admin||x.created_by_admin||String(x.source_type||'').toLowerCase()==='admin');const origin=adminRecorded?' · Admin recorded':'';return '<tr><td>'+esc(dateOnly(x.week_start))+' – '+esc(dateOnly(x.week_end))+'</td><td>'+money(x.sales_reported)+'</td><td>'+money(x.payment_amount)+'</td><td>'+money(x.shortage_amount)+'</td><td><span class="approval-status '+st.cls+'">'+esc(st.label)+'</span></td><td>'+esc(x.rejection_reason||'—')+origin+'</td><td>'+esc(dateOnly(x.submitted_at||x.created_at))+'</td></tr>';}).join(''):'<tr><td colspan="7">No '+(filter==='all'?'':filter+' ')+'reports found.</td></tr>';
 }
+
 $("refreshApprovalHistory")?.addEventListener("click",loadDriverApprovalHistory);
+$("approvalHistoryStatusFilter")?.addEventListener("change",loadDriverApprovalHistory);
 $("driverPendingCard")?.addEventListener("click",()=>openDriverSection("approvalHistory"));
 $("driverPendingCard")?.addEventListener("keydown",event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openDriverSection("approvalHistory");}});
 function setDriverSectionView(target){
@@ -2833,6 +2846,24 @@ function driverGhanaClock(){
  const v={};parts.forEach(x=>{if(x.type!=="literal")v[x.type]=x.value;});
  const iso=`${v.year}-${v.month}-${v.day}`,time=`${v.hour}:${v.minute}:${v.second}`;
  return {iso,time,nowMs:Date.parse(`${iso}T${time}Z`)};
+}
+function driverLatestCompletedWeekStart(){
+ const gh=driverGhanaClock();
+ const currentMonday=mondayISO(gh.iso);
+ const d=new Date(currentMonday+'T12:00:00Z');
+ d.setUTCDate(d.getUTCDate()-7);
+ return d.toISOString().slice(0,10);
+}
+function driverSetReportWeekToLatestCompleted(){
+ const start=driverLatestCompletedWeekStart();
+ const end=sundayISO(start);
+ const a=$("driverReportWeekStart"),b=$("driverReportWeekEnd");
+ if(a){a.max=start;a.value=start;}
+ if(b){b.value=end;b.readOnly=true;}
+}
+function driverWeekIsCompletedAndAllowed(start,end){
+ if(!start||!end||start!==mondayISO(start)||end!==sundayISO(start))return false;
+ return start<=driverLatestCompletedWeekStart();
 }
 function driverWeekPaymentDueAt(sunday){
  // Ghana is UTC+0. A Monday–Sunday week becomes overdue at 15:00 on
@@ -2914,7 +2945,7 @@ async function loadDriverPaymentWarnings(){
   const rows=driverAdminCompatibleOverdueRows(contracts,reports,payments,driverGhanaClock());
   setText("driverOverdueWeekCount",rows.length);
   setText("driverOverdueAmount",money(rows.reduce((n,r)=>n+r.outstanding,0)));
-  body.innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.monday)} – ${esc(r.sunday)}</td><td>${money(r.expected)}</td><td>${money(r.confirmed)}</td><td><strong style="color:#b42318">${money(r.outstanding)}</strong></td><td>${r.pending?"Pending review":r.report?esc(r.report.status||"Submitted"):"Not submitted"}</td><td><button type="button" class="primary driver-plan-action" onclick="driverStartPaymentPlan('${r.monday}','${r.sunday}')">Record sales / payment</button></td></tr>`).join(""):'<tr><td colspan="6">No overdue payments.</td></tr>';
+  body.innerHTML=rows.length?rows.map(r=>{const rs=String(r.report?.status||'').toLowerCase();const reportLabel=['rejected','declined'].includes(rs)?'Due':r.pending?'Pending review':r.report?esc(r.report.status||'Submitted'):'Not submitted';return `<tr><td>${esc(r.monday)} – ${esc(r.sunday)}</td><td>${money(r.expected)}</td><td>${money(r.confirmed)}</td><td><strong style="color:#b42318">${money(r.outstanding)}</strong></td><td>${reportLabel}</td><td><button type="button" class="primary driver-plan-action" onclick="driverStartPaymentPlan('${r.monday}','${r.sunday}')">Record sales / payment</button></td></tr>`;}).join(""):'<tr><td colspan="6">No overdue payments.</td></tr>';
   const warningInfo=$("driverPaymentWarningsMsg");
   if(warningInfo){warningInfo.innerHTML="";warningInfo.className="";}
  }catch(err){
@@ -2977,19 +3008,31 @@ function openDriverSection(target){
  setDriverSectionView(target);
  closeDriverMenu();
  if(target==='approvalHistory')loadDriverApprovalHistory();
+ if(target==='recordSale')driverSetReportWeekToLatestCompleted();
  if(target==='paymentWarnings')loadDriverPaymentWarnings();
  if(target==='owingShortfall')loadDriverOwingShortfall();
  if(target==='profile')refreshDriverLiveBillboard();
  if(target==='dashboard'){loadDriverDashboardSummary();refreshDriverLiveBillboard();}
  window.scrollTo({top:0,behavior:'smooth'});
 }
-$("driverOpenRecordSale")?.addEventListener("click",()=>{setDriverSectionView("recordSale");window.scrollTo({top:0,behavior:"smooth"});});
+$("driverOpenRecordSale")?.addEventListener("click",()=>{driverSetReportWeekToLatestCompleted();setDriverSectionView("recordSale");window.scrollTo({top:0,behavior:"smooth"});});
 $("driverReturnDashboard")?.addEventListener('click',()=>openDriverSection('dashboard'));
-$("driverReportWeekStart")?.addEventListener("change",()=>{const a=$("driverReportWeekStart").value;if(a){const monday=mondayISO(a);$("driverReportWeekStart").value=monday;$("driverReportWeekEnd").value=sundayISO(monday);}});
+$("driverReportWeekStart")?.addEventListener("change",()=>{
+ const input=$("driverReportWeekStart");if(!input)return;
+ const max=driverLatestCompletedWeekStart();
+ let monday=input.value?mondayISO(input.value):max;
+ if(monday>max){monday=max;msg("driverReportMsg","You can only submit a report for a completed week. The form has been set to the previous completed week.","error");}
+ input.value=monday;input.max=max;
+ const end=$("driverReportWeekEnd");if(end){end.value=sundayISO(monday);end.readOnly=true;}
+});
 $("driverWeeklyReportForm")?.addEventListener("submit",async event=>{
  event.preventDefault(); if(!currentUser||!profile||!isDriverRole(profile.role)){msg("driverReportMsg","Please sign in with your driver account first.","error");return;}
  const weekStart=$("driverReportWeekStart").value,weekEnd=$("driverReportWeekEnd").value,sales=Number($("driverReportSales").value),payment=Number($("driverReportPayment").value),shortage=Number($("driverReportShortage").value);
- if(!weekStart||!weekEnd||weekEnd<weekStart||weekStart!==mondayISO(weekStart)||weekEnd!==sundayISO(weekStart)){msg("driverReportMsg","Choose a complete Monday–Sunday week.","error");return;}
+ if(!driverWeekIsCompletedAndAllowed(weekStart,weekEnd)){
+  const max=driverLatestCompletedWeekStart();
+  msg("driverReportMsg","You cannot submit a report for the current or a future week. Select a completed Monday–Sunday week ending no later than "+sundayISO(max)+".","error");
+  driverSetReportWeekToLatestCompleted();return;
+ }
  if(!Number.isFinite(sales)||sales<0||!Number.isFinite(payment)||payment<0||!Number.isFinite(shortage)||shortage<0){msg("driverReportMsg","Sales, payment and shortage must be zero or greater.","error");return;}
  if(Math.abs((payment+shortage)-sales)>0.009){msg("driverReportMsg","Payment submitted plus shortage / owing must equal total sales reported for the week.","error");return;}
  const contractResult=await db.from("tricycle_contracts").select("id,driver_user_id").eq("driver_user_id",currentUser.id).order("created_at",{ascending:false}).limit(1);
