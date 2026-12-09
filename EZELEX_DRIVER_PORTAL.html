@@ -2598,12 +2598,12 @@ async function loadDriverDashboardSummary(){
  try{
   const [contractsResult,reportsResult,paymentsResult]=await Promise.all([
    db.from("tricycle_contracts").select("id,total_contract_amount,opening_paid_amount,contract_end_date,weekly_target,daily_target").eq("driver_user_id",currentUser.id),
-   db.from("tricycle_weekly_reports").select("id,contract_id,sales_reported,payment_amount,status,week_start,week_end,submitted_at,rejection_reason").eq("driver_user_id",currentUser.id),
+   getDriverWeeklyReports("id,contract_id,sales_reported,payment_amount,status,week_start,week_end,submitted_at,rejection_reason"),
    db.from("tricycle_contract_payments").select("contract_id,amount,payment_date,created_at,source_type,notes,reference").order("payment_date",{ascending:false})
   ]);
-  const failed=[contractsResult,reportsResult,paymentsResult].find(x=>x.error);
+  const failed=[contractsResult,paymentsResult].find(x=>x.error);
   if(failed){if(summaryMsg)summaryMsg.innerHTML='<div class="msg error">Could not load driver balances: '+esc(failed.error.message)+'. Please ask admin to check database permissions.</div>';return;}
-  const contracts=contractsResult.data||[],reports=reportsResult.data||[],allPayments=paymentsResult.data||[];
+  const contracts=contractsResult.data||[],reports=reportsResult||[],allPayments=paymentsResult.data||[];
   const contractById=new Map(contracts.map(c=>[String(c.id),c]));
   const reportsForDriver=reports.filter(r=>contractById.has(String(r.contract_id)));
   // The admin "Recorded" column is the reported payment amount, not sales_reported.
@@ -2778,26 +2778,42 @@ $("paymentCalendarNext")?.addEventListener("click", () => {
 $("paymentCalendarRefresh")?.addEventListener("click", loadDriverPaymentHistory);
 
 
+async function getDriverOwnedContracts(){
+ if(!currentUser)return [];
+ const r=await db.from("tricycle_contracts").select("id,driver_user_id").eq("driver_user_id",currentUser.id);
+ if(r.error)throw r.error;
+ return (r.data||[]).filter(c=>String(c.driver_user_id||"")===String(currentUser.id));
+}
+async function getDriverWeeklyReports(select="*"){
+ // Use the driver's own contract IDs as the ownership boundary. This includes
+ // reports entered by Admin on the driver's behalf, even if their driver_user_id
+ // field was omitted or populated inconsistently by an older Admin form.
+ const contracts=await getDriverOwnedContracts();
+ const ids=[...new Set(contracts.map(c=>String(c.id)).filter(Boolean))];
+ if(!ids.length)return [];
+ const r=await db.from("tricycle_weekly_reports").select(select).in("contract_id",ids).order("submitted_at",{ascending:false});
+ if(r.error)throw r.error;
+ const allowed=new Set(ids);
+ return (r.data||[]).filter(x=>allowed.has(String(x.contract_id)));
+}
 async function loadDriverWeeklyReports(){
  const body=$("driverWeeklyReportsBody"); if(!body||!currentUser)return;
  body.innerHTML='<tr><td colspan="6">Loading your reports…</td></tr>';
- const r=await db.from("tricycle_weekly_reports").select("id,driver_user_id,contract_id,week_start,week_end,sales_reported,payment_amount,shortage_amount,status,rejection_reason,driver_notes,submitted_at").eq("driver_user_id",currentUser.id).order("submitted_at",{ascending:false});
- if(r.error){body.innerHTML='<tr><td colspan="5">Could not load reports: '+esc(r.error.message)+'</td></tr>';return;}
- const rows=(r.data||[]).filter(x=>String(x.driver_user_id)===String(currentUser.id));
- body.innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(dateOnly(x.week_start))+ ' – '+esc(dateOnly(x.week_end))+'</td><td>'+money(x.sales_reported)+'</td><td>'+money(x.payment_amount)+'</td><td>'+money(x.shortage_amount)+'</td><td>'+esc(x.status||"pending")+'</td><td>'+esc(x.rejection_reason||"—")+'</td></tr>').join(''):'<tr><td colspan="6">No weekly reports submitted yet.</td></tr>';
+ try{
+  const rows=await getDriverWeeklyReports("id,driver_user_id,contract_id,week_start,week_end,sales_reported,payment_amount,shortage_amount,status,rejection_reason,driver_notes,submitted_at,created_at");
+  body.innerHTML=rows.length?rows.map(x=>'<tr><td>'+esc(dateOnly(x.week_start))+ ' – '+esc(dateOnly(x.week_end))+'</td><td>'+money(x.sales_reported)+'</td><td>'+money(x.payment_amount)+'</td><td>'+money(x.shortage_amount)+'</td><td>'+esc(x.status||"pending")+'</td><td>'+esc(x.rejection_reason||"—")+'</td></tr>').join(''):'<tr><td colspan="6">No weekly reports submitted yet.</td></tr>';
+ }catch(e){body.innerHTML='<tr><td colspan="6">Could not load reports: '+esc(e.message||String(e))+'</td></tr>';}
 }
 async function loadDriverApprovalHistory(){
  const body=$("approvalHistoryBody"),box=$("approvalHistoryMsg");if(!body||!currentUser)return;
  body.innerHTML='<tr><td colspan="7">Loading your approval history…</td></tr>';if(box)box.textContent='';
- // Reports recorded by Admin on behalf of this driver are included because the
- // Admin workflow must save the driver's user id in driver_user_id.
- const r=await db.from("tricycle_weekly_reports").select("*").eq("driver_user_id",currentUser.id).order("submitted_at",{ascending:false});
- if(r.error){body.innerHTML='<tr><td colspan="7">Could not load history: '+esc(r.error.message)+'</td></tr>';if(box)box.textContent='Please try Refresh History or contact admin.';return;}
- const rows=(r.data||[]).filter(x=>String(x.driver_user_id)===String(currentUser.id));
+ let rows=[];
+ try{rows=await getDriverWeeklyReports("*");}
+ catch(e){body.innerHTML='<tr><td colspan="7">Could not load history: '+esc(e.message||String(e))+'</td></tr>';if(box)box.textContent='Please try Refresh History or contact admin.';return;}
  const statusInfo=x=>{const s=String(x.status||'pending').trim().toLowerCase();if(s==='approved')return {key:'approved',label:'Approved',cls:'approved'};if(['rejected','declined'].includes(s))return {key:'rejected',label:'Rejected',cls:'rejected'};if(['pending','submitted','awaiting_review','awaiting review','pending_review'].includes(s))return {key:'pending',label:'Pending',cls:'pending'};return {key:'pending',label:String(x.status||'Pending'),cls:'pending'};};
  const filter=$("approvalHistoryStatusFilter")?.value||'all';
  const shown=rows.filter(x=>filter==='all'||statusInfo(x).key===filter);
- body.innerHTML=shown.length?shown.map(x=>{const st=statusInfo(x);const adminRecorded=!!(x.admin_recorded||x.recorded_by_admin||x.created_by_admin||String(x.source_type||'').toLowerCase()==='admin');const origin=adminRecorded?' · Admin recorded':'';return '<tr><td>'+esc(dateOnly(x.week_start))+' – '+esc(dateOnly(x.week_end))+'</td><td>'+money(x.sales_reported)+'</td><td>'+money(x.payment_amount)+'</td><td>'+money(x.shortage_amount)+'</td><td><span class="approval-status '+st.cls+'">'+esc(st.label)+'</span></td><td>'+esc(x.rejection_reason||'—')+origin+'</td><td>'+esc(dateOnly(x.submitted_at||x.created_at))+'</td></tr>';}).join(''):'<tr><td colspan="7">No '+(filter==='all'?'':filter+' ')+'reports found.</td></tr>';
+ body.innerHTML=shown.length?shown.map(x=>{const st=statusInfo(x);const adminRecorded=String(x.driver_notes||'').toLowerCase().includes('[admin-recorded]')||!!(x.admin_recorded||x.recorded_by_admin||x.created_by_admin||String(x.source_type||'').toLowerCase()==='admin');const origin=adminRecorded?' · Admin recorded':'';return '<tr><td>'+esc(dateOnly(x.week_start))+' – '+esc(dateOnly(x.week_end))+'</td><td>'+money(x.sales_reported)+'</td><td>'+money(x.payment_amount)+'</td><td>'+money(x.shortage_amount)+'</td><td><span class="approval-status '+st.cls+'">'+esc(st.label)+'</span></td><td>'+esc(x.rejection_reason||'—')+origin+'</td><td>'+esc(dateOnly(x.submitted_at||x.created_at))+'</td></tr>';}).join(''):'<tr><td colspan="7">No '+(filter==='all'?'':filter+' ')+'reports found.</td></tr>';
 }
 
 $("refreshApprovalHistory")?.addEventListener("click",loadDriverApprovalHistory);
@@ -2935,12 +2951,12 @@ async function loadDriverPaymentWarnings(){
  try{
   const [cr,rr,pr]=await Promise.all([
    db.from("tricycle_contracts").select("*").eq("driver_user_id",currentUser.id),
-   db.from("tricycle_weekly_reports").select("*").eq("driver_user_id",currentUser.id).order("submitted_at",{ascending:false}),
+   getDriverWeeklyReports("*"),
    db.from("tricycle_contract_payments").select("*").order("payment_date",{ascending:false})
   ]);
-  const failed=[cr,rr,pr].find(x=>x.error);if(failed)throw failed.error;
+  const failed=[cr,pr].find(x=>x.error);if(failed)throw failed.error;
   const contracts=cr.data||[],ids=new Set(contracts.map(c=>String(c.id)));
-  const reports=(rr.data||[]).filter(r=>ids.has(String(r.contract_id)));
+  const reports=(rr||[]).filter(r=>ids.has(String(r.contract_id)));
   const payments=(pr.data||[]).filter(p=>ids.has(String(p.contract_id)));
   const rows=driverAdminCompatibleOverdueRows(contracts,reports,payments,driverGhanaClock());
   setText("driverOverdueWeekCount",rows.length);
@@ -2957,9 +2973,9 @@ async function loadDriverOwingShortfall(){
  const body=$("driverOwingShortfallBody");if(!body||!currentUser)return;
  body.innerHTML='<tr><td colspan="6">Loading approved weekly shortfalls…</td></tr>';
  try{
-  const [cr,rr]=await Promise.all([db.from('tricycle_contracts').select('*').eq('driver_user_id',currentUser.id),db.from('tricycle_weekly_reports').select('*').eq('driver_user_id',currentUser.id).order('submitted_at',{ascending:false})]);
-  if(cr.error||rr.error)throw cr.error||rr.error;
-  const contracts=cr.data||[],ids=new Set(contracts.map(c=>String(c.id))),reports=(rr.data||[]).filter(r=>ids.has(String(r.contract_id)));
+  const [cr,rr]=await Promise.all([db.from('tricycle_contracts').select('*').eq('driver_user_id',currentUser.id),getDriverWeeklyReports('*')]);
+  if(cr.error)throw cr.error;
+  const contracts=cr.data||[],ids=new Set(contracts.map(c=>String(c.id))),reports=(rr||[]).filter(r=>ids.has(String(r.contract_id)));
   const grouped=new Map();reports.filter(r=>String(r.status||'').toLowerCase()==='approved'&&r.week_start&&r.week_end).forEach(r=>{const key=String(r.contract_id)+'|'+String(r.week_start).slice(0,10)+'|'+String(r.week_end).slice(0,10),x=grouped.get(key)||{contractId:r.contract_id,start:String(r.week_start).slice(0,10),end:String(r.week_end).slice(0,10),paid:0,reports:[]};x.paid+=Math.max(0,Number(r.payment_amount||0));x.reports.push(r);grouped.set(key,x);});
   const rows=[...grouped.values()].map(w=>{const c=contracts.find(x=>String(x.id)===String(w.contractId));if(!c)return null;const ws=new Date(w.start+'T00:00:00Z'),we=new Date(w.end+'T00:00:00Z'),cs=new Date(String(c.contract_start_date||w.start).slice(0,10)+'T00:00:00Z'),ce=new Date(String(c.contract_end_date||w.end).slice(0,10)+'T00:00:00Z'),a=new Date(Math.max(ws.getTime(),cs.getTime())),b=new Date(Math.min(we.getTime(),ce.getTime())),days=Math.max(0,Math.floor((b-a)/86400000)+1);if(!days)return null;const daily=Number(c.daily_target||0),weekly=Number(c.weekly_target||daily*7),expected=days>=7?weekly:days*daily,owing=Math.max(0,expected-w.paid);return {...w,c,expected,owing,report:w.reports[w.reports.length-1]};}).filter(x=>x&&x.owing>0.009).sort((a,b)=>b.end.localeCompare(a.end));
   setText('driverOwingShortfallTotal',money(rows.reduce((n,x)=>n+x.owing,0)));setText('driverOwingShortfallCount',rows.length);
@@ -2979,12 +2995,12 @@ async function refreshDriverLiveBillboard(){
  try{
   const [cr,rr,pr]=await Promise.all([
    db.from("tricycle_contracts").select("id,weekly_target,daily_target,contract_start_date,contract_end_date,total_contract_amount").eq("driver_user_id",currentUser.id),
-   db.from("tricycle_weekly_reports").select("id,contract_id,sales_reported,payment_amount,status,week_start,week_end,submitted_at,rejection_reason").eq("driver_user_id",currentUser.id).order("submitted_at",{ascending:false}),
+   getDriverWeeklyReports("id,contract_id,sales_reported,payment_amount,status,week_start,week_end,submitted_at,rejection_reason"),
    db.from("tricycle_contract_payments").select("contract_id,amount,payment_date,created_at,source_type,notes,reference").order("payment_date",{ascending:false})
   ]);
-  if(cr.error||rr.error||pr.error)throw cr.error||rr.error||pr.error;
+  if(cr.error||pr.error)throw cr.error||pr.error;
   const contracts=cr.data||[],ids=new Set(contracts.map(c=>String(c.id)));
-  const reports=(rr.data||[]).filter(r=>ids.has(String(r.contract_id)));
+  const reports=(rr||[]).filter(r=>ids.has(String(r.contract_id)));
   const payments=(pr.data||[]).filter(p=>ids.has(String(p.contract_id)));
   const overdueRows=driverAdminCompatibleOverdueRows(contracts,reports,payments,driverGhanaClock());
   const overdue=overdueRows.length;
